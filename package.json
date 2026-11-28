@@ -1,6 +1,6 @@
 {
   "name": "@banmen-dev/cli",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "description": "Banmen を操作するコマンドラインのクライアント bop",
   "license": "MIT",
   "private": true,
@@ -19,7 +19,8 @@
   },
   "scripts": {
     "bop": "node bop.ts",
-    "test": "node --test lib/*.test.ts",
+    "test": "node --test lib/*.test.ts scripts/*.test.ts",
+    "build": "node scripts/build.ts",
     "check": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write .",

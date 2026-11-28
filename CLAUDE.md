@@ -7,10 +7,19 @@ Banmen を API トークンで操作する CLI（`bop`）と MCP のサーバー
 Node は `.node-version`、pnpm は `package.json` の `packageManager` の版を使う。TypeScript はビルドせず Node で直に実行する。
 
 - 依存の導入: `pnpm install`
-- テスト: `pnpm test`（`node --test lib/*.test.ts`）
+- テスト: `pnpm test`（`node --test lib/*.test.ts scripts/*.test.ts`）。`BOP_BIN=<バイナリ>` を付けると、子プロセスで起動するテストがバイナリを起動する
 - 型の検査: `pnpm check`
 - lint と整形: `pnpm lint`、`pnpm format:check`、直すときは `pnpm format`
 - 手元で動かす: `pnpm -s bop <コマンド>` か `node bop.ts <コマンド>`
+- 単体バイナリ: `pnpm build`（Bun は `.bun-version` の版。`dist/` に Release の7つの資産を作る）
+
+## リリース
+
+`.github/workflows/release.yml` が、`v*` のタグの push で4つの対象のバイナリを作り、対象の OS のランナーでテストと `install.sh` を通してから、Release に7つの資産（バイナリ4、`install.sh`、`THIRD_PARTY_LICENSES.md`、`checksums.txt`）を置く。PR でも作って確かめるところまで走る。
+
+1. `package.json` の `version` を上げる PR を出してマージする
+2. 人の確認を取ってから、マージした `main` の先頭に `v<版>` のタグを打って push する（Release の公開は外向きの操作で、`install.sh` の利用者にすぐ届く）。版に `-` を含むタグ（`v0.2.0-rc.1`）はプレリリースになり、`releases/latest` には出ない
+3. ワークフローの成功と、Release の7つの資産を確かめる。タグと `version` が違うと build のジョブで止まる
 
 ## 守ること
 

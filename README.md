@@ -6,19 +6,35 @@
 
 ## 入れ方
 
+macOS と Linux（x64、arm64）の端末で次の1行を打つ。Node は要らない。
+
+```bash
+curl -fsSL https://github.com/banmen-dev/cli/releases/latest/download/install.sh | sh
+bop --version
+```
+
+- `install.sh` は、OS と CPU に合う単体バイナリを [Releases](https://github.com/banmen-dev/cli/releases) から落とし、`checksums.txt` の SHA-256 と合うときだけ `~/.local/bin/bop` に置く。合わないとき、対応しない OS と CPU のときは、何も置かずに 0 以外で終わる。`sudo` は使わない
+- `~/.local/bin` が PATH に無ければ（macOS の既定には無い）、シェルの設定に足す1行を出す
+- 置き場所は `BOP_INSTALL_DIR`、版は `BOP_VERSION`（例 `0.2.0`）で変えられる。`curl … | BOP_VERSION=0.2.0 sh` のように `sh` の側に付ける
+- Linux のバイナリは glibc の上で動く（Alpine などの musl では動かない）
+- Windows は WSL の中で上の1行を打ち、Linux 版を使う
+- バイナリをブラウザで落とすと、macOS の Gatekeeper が止める（公証していないため）。`install.sh` で入れる
+
+### 更新と削除
+
+- 更新: 入れたときの1行をもう一度打つ。前の `bop` を置き換える
+- 削除: `rm ~/.local/bin/bop`（`BOP_INSTALL_DIR` で入れたならその下の `bop`）。設定も消すなら `~/.config/banmen/config.json`（下の「保存先」）を消す
+
+### ソースから動かす
+
 Node 26 以上と pnpm が要る（版は `.node-version` と `package.json` の `packageManager`）。`bop.ts` は TypeScript のまま Node で動かすので、PATH で先に見つかる `node` が 26 以上であること。
 
 ```bash
 git clone https://github.com/banmen-dev/cli.git
 cd cli
 pnpm install
-mkdir -p ~/.local/bin
-ln -sf "$PWD/bop.ts" ~/.local/bin/bop   # PATH の通ったディレクトリに置く（-f で前のリンクを置き換える）
-bop --version
+node bop.ts --version
 ```
-
-`~/.local/bin` が PATH に無ければ（macOS の既定には無い）、PATH の通った別のディレクトリにリンクを置くか、シェルの設定で PATH に足す。
-リンクを置かないなら、`bop` の代わりに `node <clone した場所>/bop.ts` と打つ。clone した場所を動かしたり消したりすると、リンクは切れる。
 
 ## 設定
 
@@ -109,6 +125,19 @@ BANMEN_URL=http://localhost:5173 BANMEN_TOKEN=<手元のトークン> BANMEN_ORG
 
 `package.json` の `exports` は `lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts` を出す。Banmen のサーバーのテストが、この CLI をタグで固定して引き、Workers の実行環境から本物の API の fetch を渡して呼ぶ（CLI と API の食い違いを見つけるため）。そのため、この3つは node の組み込みを直に import しない。
 
+### 単体バイナリ
+
+単体バイナリは `bun build --compile` で作る。Bun の版は `.bun-version` に置く。
+
+```bash
+pnpm build                                   # dist/ に Release の7つの資産を作る
+node scripts/build.ts --only bop-darwin-arm64  # 手元で1つだけ作る
+BOP_BIN=dist/bop-darwin-arm64 pnpm test      # 子プロセスで起動するテストを、node bop.ts の代わりにバイナリで走らせる
+```
+
+- Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと `bunfig.toml` を読む。`scripts/release-files.ts` の `COMPILE_FLAGS` でこれを止めており、`lib/entry-runtime.test.ts` がバイナリに対して確かめる
+- Bun を上げるときは、`.bun-version` と一緒に、その版の `LICENSE.md` を `licenses/bun-v<版>.md` に写す（同梱物のライセンスの表記に入る）
+
 ## ライセンス
 
-MIT
+MIT。単体バイナリは Bun と npm のパッケージを含み、それぞれのライセンスの表記を Release の `THIRD_PARTY_LICENSES.md` に置く。

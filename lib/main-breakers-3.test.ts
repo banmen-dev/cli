@@ -9,11 +9,10 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { fileConfigStore } from './config-file.ts';
 import { main, type CliDeps } from './main.ts';
+import { bopCommand } from './test-entry.ts';
 
-const ENTRY = fileURLToPath(new URL('../bop.ts', import.meta.url));
 const TOKEN = `bnp_${'M'.repeat(43)}`;
 
 const catalog = {
@@ -80,10 +79,11 @@ function bop(
   env: Record<string, string | undefined>,
   stdin = '',
 ): Promise<{ code: number; stdout: string; stderr: string }> {
+  const command = bopCommand(argv);
   return new Promise((resolve) => {
     const child = execFile(
-      process.execPath,
-      [ENTRY, ...argv],
+      command.file,
+      command.args,
       { env: { PATH: process.env.PATH, ...env } as NodeJS.ProcessEnv },
       (error, stdout, stderr) => {
         const code = error === null ? 0 : typeof error.code === 'number' ? error.code : -1;

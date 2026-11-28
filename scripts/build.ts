@@ -1,0 +1,96 @@
+// Release に置く7つのファイル（4つの対象のバイナリ、install.sh、同梱物のライセンスの表記、checksums.txt）を dist/ に作る。
+// 使い方: node scripts/build.ts [--only <資産名>]（--only は手元で1つだけ作って試すとき。checksums.txt はそのファイルだけになる）
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  checksumsOf,
+  COMPILE_FLAGS,
+  packageRootsOf,
+  TARGETS,
+  thirdPartyNotice,
+  type BundledPackage,
+} from './release-files.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const dist = join(root, 'dist');
+const NOTICE = 'THIRD_PARTY_LICENSES.md';
+const LICENSE_NAMES = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license', 'license.md'];
+
+function bun(args: string[]): string {
+  return execFileSync('bun', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+}
+
+// ライセンス文は .bun-version の版のものを同梱する。Bun を上げたら licenses/ のライセンス文も取り直す
+function bunVersion(): string {
+  const pinned = readFileSync(join(root, '.bun-version'), 'utf8').trim();
+  const actual = bun(['--version']).trim();
+  if (actual !== pinned) throw new Error(`bun の版 ${actual} が .bun-version（${pinned}）と違う`);
+  return pinned;
+}
+
+function bundledPackages(): BundledPackage[] {
+  const work = mkdtempSync(join(tmpdir(), 'bop-meta-'));
+  try {
+    const metafile = join(work, 'meta.json');
+    bun(['build', 'bop.ts', '--target=bun', `--outdir=${work}`, `--metafile=${metafile}`]);
+    const inputs = Object.keys((JSON.parse(readFileSync(metafile, 'utf8')) as { inputs: object }).inputs);
+    return packageRootsOf(inputs).map((dir) => {
+      const pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) as {
+        name: string;
+        version: string;
+        license?: string;
+      };
+      const files = readdirSync(join(root, dir));
+      const licenseFile = LICENSE_NAMES.find((name) => files.includes(name));
+      // ライセンス文の無いパッケージを黙って配らない
+      if (!licenseFile || !pkg.license) throw new Error(`${pkg.name} のライセンス文が見つからない`);
+      return {
+        name: pkg.name,
+        version: pkg.version,
+        license: pkg.license,
+        text: readFileSync(join(root, dir, licenseFile), 'utf8'),
+      };
+    });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+function parseOnly(argv: string[]): string | undefined {
+  if (argv.length === 0) return undefined;
+  const asset = argv[1];
+  if (argv[0] !== '--only' || argv.length !== 2 || !TARGETS.some((target) => target.asset === asset)) {
+    throw new Error(`使い方: node scripts/build.ts [--only <${TARGETS.map((target) => target.asset).join(' | ')}>]`);
+  }
+  return asset;
+}
+
+const only = parseOnly(process.argv.slice(2));
+const version = bunVersion();
+rmSync(dist, { recursive: true, force: true });
+mkdirSync(dist);
+
+for (const { asset, target } of TARGETS) {
+  if (only && asset !== only) continue;
+  bun(['build', 'bop.ts', ...COMPILE_FLAGS, `--target=${target}`, `--outfile=${join(dist, asset)}`]);
+}
+copyFileSync(join(root, 'install.sh'), join(dist, 'install.sh'));
+writeFileSync(
+  join(dist, NOTICE),
+  thirdPartyNotice({
+    bopLicense: readFileSync(join(root, 'LICENSE'), 'utf8'),
+    bunVersion: version,
+    bunLicense: readFileSync(join(root, 'licenses', `bun-v${version}.md`), 'utf8'),
+    packages: bundledPackages(),
+  }),
+);
+
+const names = readdirSync(dist).sort();
+writeFileSync(
+  join(dist, 'checksums.txt'),
+  checksumsOf(names.map((name) => ({ name, bytes: readFileSync(join(dist, name)) }))),
+);
+process.stdout.write([...names, 'checksums.txt'].join('\n') + '\n');

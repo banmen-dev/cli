@@ -7,15 +7,15 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { bopCommand } from './test-entry.ts';
 
-const ENTRY = fileURLToPath(new URL('../bop.ts', import.meta.url));
 const TOKEN = `bnp_${'M'.repeat(43)}`;
 
 function run(args: string[], env: Record<string, string>, input: string[]) {
   const home = mkdtempSync(join(tmpdir(), 'bop-mcp-home-'));
+  const command = bopCommand(args);
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, [ENTRY, ...args], {
+    const child = spawn(command.file, command.args, {
       env: { PATH: process.env.PATH, HOME: home, ...env } as NodeJS.ProcessEnv,
     });
     let stdout = '';
@@ -90,7 +90,8 @@ describe('bop mcp（子プロセス）', () => {
   test('クライアントが先に消えて標準出力が EPIPE になっても、スタックトレースを出さず静かに終わる', async () => {
     const home = mkdtempSync(join(tmpdir(), 'bop-mcp-home-'));
     try {
-      const child = spawn(process.execPath, [ENTRY, 'mcp'], {
+      const command = bopCommand(['mcp']);
+      const child = spawn(command.file, command.args, {
         env: {
           PATH: process.env.PATH,
           HOME: home,

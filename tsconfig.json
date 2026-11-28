@@ -13,5 +13,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["bop.ts", "lib"]
+  "include": ["bop.ts", "lib", "scripts"]
 }
