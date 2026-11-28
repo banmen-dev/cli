@@ -1,0 +1,41 @@
+{
+  "name": "@banmen-dev/cli",
+  "version": "0.1.0",
+  "description": "Banmen を操作するコマンドラインのクライアント bop",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.12.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "bop": "./bop.ts"
+  },
+  "exports": {
+    "./lib/main.ts": "./lib/main.ts",
+    "./lib/mcp-server.ts": "./lib/mcp-server.ts",
+    "./lib/mcp-tools.ts": "./lib/mcp-tools.ts"
+  },
+  "scripts": {
+    "bop": "node bop.ts",
+    "test": "node --test lib/*.test.ts",
+    "check": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.2"
+  }
+}
