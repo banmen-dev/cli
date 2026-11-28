@@ -1,5 +1,5 @@
 // bop mcp の道具の一覧と呼び出しの本体。node の組み込みと MCP の SDK は import しない（Workers のテストから本物の app の fetch を渡して呼ぶため）。
-// SDK との結びは mcp-server.ts。src/ は import しない（道具は API の操作の一覧から作る）
+// SDK との結びは mcp-server.ts。道具は API の操作の一覧から作り、操作の定義は持たない
 import {
   callOperation,
   catalogFor,
@@ -109,7 +109,7 @@ function toolOf(operation: CatalogOperation, connection: Connection): McpTool {
 // bop mcp の --allow-write。既定（false）では、読み取り（mode: 'read'）の操作だけを道具にする。
 // 付けても、読み取りのトークンでは書き込みの操作が一覧に来ない（サーバーがトークンで絞る）ので、書き込みの道具は出ない
 export type McpOptions = { allowWrite?: boolean };
-// 公開リポジトリに文を送るフィードバックは、人が画面か CLI から明示して送る。
+// フィードバックの操作（feedback-submit）は、だれでも読める Banmen の開発のリポジトリへ文を送るので、道具に出さない。人が明示して送る。
 const visible = (operation: CatalogOperation, options: McpOptions) =>
   operation.name !== 'feedback-submit' && (options.allowWrite === true || operation.mode === 'read');
 

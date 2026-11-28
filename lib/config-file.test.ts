@@ -1,4 +1,4 @@
-// 設定ファイルのストア。トークンを持つので、本人だけが読める 0600 で書く（Issue #582 の前提）
+// 設定ファイルのストア。トークンを持つので、本人だけが読める 0600 で書く
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ const sample: Config = {
 };
 
 async function inTempDir(run: (dir: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'sg-config-'));
+  const dir = mkdtempSync(join(tmpdir(), 'bop-config-'));
   try {
     await run(dir);
   } finally {

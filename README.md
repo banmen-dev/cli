@@ -6,17 +6,19 @@
 
 ## 入れ方
 
-Node 26 以上と pnpm が要る（版は `.node-version` と `package.json` の `packageManager`）。
+Node 26 以上と pnpm が要る（版は `.node-version` と `package.json` の `packageManager`）。`bop.ts` は TypeScript のまま Node で動かすので、PATH で先に見つかる `node` が 26 以上であること。
 
 ```bash
 git clone https://github.com/banmen-dev/cli.git
 cd cli
 pnpm install
-pnpm link --global   # bop をコマンドとして使えるようにする
+mkdir -p ~/.local/bin
+ln -s "$PWD/bop.ts" ~/.local/bin/bop   # PATH の通ったディレクトリに置く
 bop --version
 ```
 
-`pnpm link --global` を使わないなら、`bop` の代わりに `node <clone した場所>/bop.ts` と打つ。
+`~/.local/bin` が PATH に無ければ（macOS の既定には無い）、PATH の通った別のディレクトリにリンクを置くか、シェルの設定で PATH に足す。
+リンクを置かないなら、`bop` の代わりに `node <clone した場所>/bop.ts` と打つ。clone した場所を動かしたり消したりすると、リンクは切れる。
 
 ## 設定
 
@@ -30,10 +32,10 @@ bop config show                                          # トークンを伏せ
 ```
 
 - 接続先: URL を設定しなければ本番（`https://banmen.ucan-lab.workers.dev`）へつなぐ。別のサーバーへ向けるときは `bop config set url <URL>` で設定する
-- 接続先の名前: `--profile <名前>` で接続先を分けて設定でき、`bop config use <名前>` で既定を選ぶ。`__proto__`、`constructor`、`prototype` は名前にできない
+- 接続先の名前: `--profile <名前>` で接続先を分けて設定でき、`bop config use <名前>` で既定を選ぶ。`__proto__`、`constructor`、`prototype` は名前にできない。`--profile`、`BANMEN_PROFILE`、設定の既定で名指しした接続先が無ければ使い方の誤り（名指しの無い既定の `main` だけは無くてよい）
 - 保存先: `$XDG_CONFIG_HOME/banmen/config.json`（未設定、空、相対パスなら `~/.config/banmen/config.json`）。書くときの権限は本人だけが読める 0600
-- 環境変数: `BANMEN_URL`、`BANMEN_TOKEN`、`BANMEN_ORG`、`BANMEN_WORKSPACE`、`BANMEN_PROFILE` が設定に勝ち、`--profile` が `BANMEN_PROFILE` に勝つ。空の値は未設定と同じ
-- URL とトークンの組: URL を明示したとき（`BANMEN_URL` か設定の `url`）は、トークンも同じ出どころから取る。`BANMEN_URL` だけのときと、設定に `url` がある接続先に `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らないため）。URL をどこにも設定しなければ、トークンは本番へ送る
+- 環境変数: `BANMEN_URL`、`BANMEN_TOKEN`、`BANMEN_ORG`、`BANMEN_WORKSPACE`、`BANMEN_PROFILE` が設定に勝ち、`--profile` が `BANMEN_PROFILE` に勝つ。環境変数も設定も、空の値は未設定と同じ
+- URL とトークンの組: URL とトークンは同じ出どころから取る。`BANMEN_URL` と `BANMEN_TOKEN` の組は、選んだ接続先に勝つ。`BANMEN_URL` だけのときと、選んだ接続先が `url` か `token` を持つのに `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らず、読み取りのトークンの接続先を選んだつもりで別のトークンを使わないため）。URL をどこにも設定しなければ、トークンは本番へ送る
 - URL の形: `https:` か、ループバック（`localhost`、`127.0.0.1`、`[::1]`）への `http:` だけ。認証情報、問い合わせ（`?`）、断片（`#`）を含む URL は使えない（パスは含めてよく、その下に `/api` を足す）。リダイレクトは追わず、応答を待つのは 30 秒まで
 
 ## 使い方
@@ -46,6 +48,7 @@ bop ops <操作名>       # 説明と、入力と出力の JSON Schema
 ```
 
 一覧はトークンで絞る。読み取りのトークンで書き込みの操作を呼ぶと、無い操作と同じく使い方の誤りになる。
+サーバーが後から足した、この版の bop が知らない範囲（scope）の操作は一覧から外し、残りを使えるようにする。外した操作を呼ぶのも、無い操作と同じ使い方の誤り。使うには bop を新しい版にする。
 
 ### call
 
@@ -103,7 +106,7 @@ pnpm format:check   # 直すときは pnpm format
 BANMEN_URL=http://localhost:5173 BANMEN_TOKEN=<手元のトークン> BANMEN_ORG=<組織> pnpm -s bop ops
 ```
 
-`lib/main.ts` と `lib/mcp-tools.ts` は node の組み込みを import しない。Banmen のサーバーのテストが、Workers の実行環境から本物の API の fetch を渡してこれらを呼ぶため。
+`package.json` の `exports` は `lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts` を出す。Banmen のサーバーのテストが、この CLI をタグで固定して引き、Workers の実行環境から本物の API の fetch を渡して呼ぶ（CLI と API の食い違いを見つけるため）。そのため、この3つは node の組み込みを直に import しない。
 
 ## ライセンス
 

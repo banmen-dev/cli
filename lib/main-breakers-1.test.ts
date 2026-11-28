@@ -1,4 +1,4 @@
-// bop の本体（main）を崩しにいくテスト。期待は Issue #582 の前提と受け入れ条件に照らす
+// bop の本体（main）を崩しにいくテスト。期待は README の「出力と終了コード」と「設定」（終了コードは 1 / 2 / 3、どの出力にもトークンを出さない） に照らす
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -51,7 +51,7 @@ function memoryStore(initial?: Config): ConfigStore {
   };
 }
 
-async function sg(
+async function bop(
   argv: string[],
   options: {
     config: ConfigStore;
@@ -85,7 +85,7 @@ describe('引数の数の変換', () => {
   // 前提「number と integer は数 … 変えられない値 … は使い方の誤り（2）」。空の文字列は数ではないが、Number('') は 0 になる
   for (const key of ['count', 'brightness']) {
     test(`--${key} に空の文字列を渡すと 0 を送らず使い方の誤り（2）`, async () => {
-      const result = await sg(['call', 'lantern-set', `--${key}`, ''], { config: memoryStore(oneProfile()) });
+      const result = await bop(['call', 'lantern-set', `--${key}`, ''], { config: memoryStore(oneProfile()) });
       assert.deepEqual(result.server.bodies, []);
       assert.equal(result.code, 2, result.stderr);
     });
@@ -102,15 +102,15 @@ describe('トークンを出力に出さない', () => {
       '標準入力から config set token で入れたとき',
       async () => {
         const config = memoryStore({ default_profile: 'main', profiles: { main: { url: URL_MAIN } } });
-        const set = await sg(['config', 'set', 'token'], { config, stdin: `${TOKEN}\n${MEMO}\n` });
+        const set = await bop(['config', 'set', 'token'], { config, stdin: `${TOKEN}\n${MEMO}\n` });
         assert.equal(set.code, 0);
-        return sg(['ops'], { config });
+        return bop(['ops'], { config });
       },
     ],
     [
       '環境変数 BANMEN_TOKEN で渡したとき',
       () =>
-        sg(['ops'], {
+        bop(['ops'], {
           config: memoryStore(),
           env: { BANMEN_URL: URL_MAIN, BANMEN_TOKEN: `${TOKEN}\n${MEMO}` },
         }),
@@ -129,11 +129,11 @@ describe('壊れた設定ファイル', () => {
   // 終了コードは「API のエラー 1、使い方の誤り（…設定が無い）2、サーバーにつながらない 3」。
   // 設定ファイルが読めないのはつながらないことではなく、サーバーへ送る前の設定の誤り
   test('JSON として読めない設定ファイルは、つながらない（3）ではなく使い方の誤り（2）', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sg-breakers-'));
+    const dir = await mkdtemp(join(tmpdir(), 'bop-breakers-'));
     const path = join(dir, 'config.json');
     await writeFile(path, `{"profiles":{"main":{"url":"${URL_MAIN}","token":"${TOKEN}",}}}`, { mode: 0o600 });
     const server = fakeServer();
-    const result = await sg(['ops'], { config: fileConfigStore(path), server });
+    const result = await bop(['ops'], { config: fileConfigStore(path), server });
     assert.ok(!result.stderr.includes(TOKEN), result.stderr);
     assert.equal(result.code, 2, result.stderr);
   });

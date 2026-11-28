@@ -1,4 +1,4 @@
-// bop の入口（bop.ts）を子プロセスで動かし、設定ファイルのストアの書き込みを崩しにいくテスト。期待は Issue #582 の前提と受け入れ条件に照らす
+// bop の入口（bop.ts）を子プロセスで動かし、設定ファイルのストアの書き込みを崩しにいくテスト。期待は README の「出力と終了コード」と「設定」（終了コードは 1 / 2 / 3、どの出力にもトークンを出さない） に照らす
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ const catalog = {
 };
 
 function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), 'sg-breakers-3-'));
+  return mkdtempSync(join(tmpdir(), 'bop-breakers-3-'));
 }
 
 async function bodyOf(request: IncomingMessage): Promise<string> {
@@ -75,7 +75,7 @@ after(async () => {
 });
 
 // 本物の入口を子プロセスで動かす。サーバーが同じプロセスにいるので、同期の spawnSync は使わない
-function sg(
+function bop(
   argv: string[],
   env: Record<string, string | undefined>,
   stdin = '',
@@ -99,8 +99,8 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
     const home = tempDir();
     try {
       const env = { HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') };
-      assert.equal((await sg(['config', 'set', 'url', serverUrl], env)).code, 0);
-      const setToken = await sg(['config', 'set', 'token'], env, `${TOKEN}\n`);
+      assert.equal((await bop(['config', 'set', 'url', serverUrl], env)).code, 0);
+      const setToken = await bop(['config', 'set', 'token'], env, `${TOKEN}\n`);
       assert.equal(setToken.code, 0);
       assert.ok(!setToken.stdout.includes(TOKEN) && !setToken.stderr.includes(TOKEN));
 
@@ -109,17 +109,17 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
       assert.equal(JSON.parse(readFileSync(path, 'utf8')).profiles.main.token, TOKEN);
 
       received.length = 0;
-      const call = await sg(['call', 'lantern-set', '--count', '4'], env);
+      const call = await bop(['call', 'lantern-set', '--count', '4'], env);
       assert.equal(call.code, 0, call.stderr);
       assert.deepEqual(JSON.parse(call.stdout), { lit: 4 });
       assert.ok(received.every((request) => request.authorization === `Bearer ${TOKEN}`));
       assert.deepEqual(JSON.parse(received.at(-1)!.body), { count: 4 });
 
-      const forbidden = await sg(['call', 'lantern-forbidden'], env);
+      const forbidden = await bop(['call', 'lantern-forbidden'], env);
       assert.equal(forbidden.code, 1);
       assert.deepEqual(JSON.parse(forbidden.stderr), { status: 403, error: { code: 'forbidden' } });
 
-      const show = await sg(['config', 'show'], env);
+      const show = await bop(['config', 'show'], env);
       assert.equal(show.code, 0);
       for (const result of [call, forbidden, show]) {
         assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
@@ -132,7 +132,7 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
   test('つながらない URL では終了コード 3 がプロセスに渡り、トークンが出ない', async () => {
     const home = tempDir();
     try {
-      const result = await sg(['ops'], { HOME: home, BANMEN_URL: 'http://127.0.0.1:9', BANMEN_TOKEN: TOKEN });
+      const result = await bop(['ops'], { HOME: home, BANMEN_URL: 'http://127.0.0.1:9', BANMEN_TOKEN: TOKEN });
       assert.equal(result.code, 3);
       assert.equal(JSON.parse(result.stderr).error.code, 'connection_failed');
       assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
@@ -142,11 +142,11 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
   });
 
   // XDG Base Directory の決まり: XDG_CONFIG_HOME が空なら、未設定と同じく $HOME/.config を使う。
-  // docs/development.md も「未設定なら ~/.config/banmen/config.json」、Issue の前提も ~/.config/banmen/config.json
+  // README の「保存先」: XDG_CONFIG_HOME が未設定、空、相対パスなら ~/.config/banmen/config.json
   test('XDG_CONFIG_HOME が空の文字列なら、~/.config/banmen/config.json に書く', async () => {
     const home = tempDir();
     try {
-      const result = await sg(['config', 'set', 'url', serverUrl], { HOME: home, XDG_CONFIG_HOME: '' });
+      const result = await bop(['config', 'set', 'url', serverUrl], { HOME: home, XDG_CONFIG_HOME: '' });
       assert.equal(result.code, 0, result.stderr);
       assert.ok(existsSync(join(home, '.config', 'banmen', 'config.json')));
     } finally {
@@ -183,7 +183,7 @@ describe('設定ファイルの書き込み（前提「設定ファイルは本�
   });
 });
 
-describe('設定ファイルを書けないとき（Issue: 終了コード 3 は「サーバーにつながらないとき」）', () => {
+describe('設定ファイルを書けないとき（終了コード 3 は「サーバーにつながらないとき」だけ）', () => {
   function depsFor(path: string): CliDeps & { output: () => string } {
     let stderr = '';
     return {

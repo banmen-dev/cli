@@ -247,7 +247,7 @@ async function jsonOf(response: Response): Promise<unknown> {
 }
 
 const SCOPES = ['outside', 'organization', 'workspace'];
-function isCatalog(body: unknown): body is { operations: CatalogOperation[] } {
+function isCatalog(body: unknown): body is { operations: Record<string, unknown>[] } {
   return (
     isRecord(body) &&
     Array.isArray(body.operations) &&
@@ -256,18 +256,19 @@ function isCatalog(body: unknown): body is { operations: CatalogOperation[] } {
         isRecord(item) &&
         typeof item.name === 'string' &&
         typeof item.scope === 'string' &&
-        SCOPES.includes(item.scope) &&
         isRecord(item.input_schema),
     )
   );
 }
 
+// 配布した bop は、サーバーが後から足した範囲（scope）を知らない。知らない範囲の操作だけを一覧から外し、残りは使えるようにする。
+// 外した操作は一覧に無い操作と同じ扱いになる（呼び先のパスを決められないので、outside などに読み替えて送らない）
 export async function catalogFor(deps: CliDeps, connection: Connection): Promise<CatalogOperation[]> {
   const response = await request(deps, connection, '/api/operation-list', {});
   if (!response.ok) throw await apiError(response);
   const body = await jsonOf(response);
   if (!isCatalog(body)) throw new CliError('invalid_response', '操作一覧の応答の形が不正');
-  return body.operations;
+  return body.operations.filter((item) => SCOPES.includes(item.scope as string)) as CatalogOperation[];
 }
 
 async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
@@ -282,30 +283,39 @@ async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
   return 0;
 }
 
-// 明示した URL とトークンは同じ出どころから取る（片方だけ環境変数だと、明示した別のサーバーへ設定のトークンを送りかねない）。
-// どこにも URL が無いときだけ既定の URL へ送る。既定の宛先は本番だけなので、意図しない宛先には届かない
-function urlOf(deps: CliDeps, profile: Profile | undefined): string {
+const PAIR_MESSAGE = 'BANMEN_URL と BANMEN_TOKEN は両方を設定する';
+
+// URL とトークンは同じ出どころから取る。
+// - BANMEN_URL があれば BANMEN_TOKEN も要る（設定のトークンを、明示した別のサーバーへ送らない）
+// - 選んだ接続先が url か token を持つなら、BANMEN_TOKEN だけを足せない（設定の url へ別のトークンを送らない。
+//   読み取りのトークンの接続先を選んだつもりで、書き込みのトークンで呼ばない）
+// - どこにも URL が無いときだけ既定の URL へ送る。既定の宛先は本番だけなので、意図しない宛先には届かない
+function urlAndTokenOf(deps: CliDeps, profile: Profile | undefined): { url: string; token: string | undefined } {
   const envUrl = envOf(deps, 'BANMEN_URL');
   const envToken = envOf(deps, 'BANMEN_TOKEN');
+  // 設定の空の値も、環境変数と同じく未設定とみなす
+  const profileUrl = profile?.url || undefined;
+  const profileToken = profile?.token || undefined;
   if (envUrl !== undefined) {
-    if (envToken === undefined) throw usage('BANMEN_URL と BANMEN_TOKEN は両方を設定する');
-    return envUrl;
+    if (envToken === undefined) throw usage(PAIR_MESSAGE);
+    return { url: envUrl, token: envToken };
   }
-  if (profile?.url !== undefined) {
-    if (envToken !== undefined) throw usage('BANMEN_URL と BANMEN_TOKEN は両方を設定する');
-    return profile.url;
+  if (envToken !== undefined) {
+    if (profileUrl !== undefined || profileToken !== undefined) throw usage(PAIR_MESSAGE);
+    return { url: DEFAULT_URL, token: envToken };
   }
-  return DEFAULT_URL;
+  return { url: profileUrl ?? DEFAULT_URL, token: profileToken };
 }
 
 export type Connection = { url: string; token: string; org?: string; workspace?: string };
 export async function connectionOf(options: Options, deps: CliDeps): Promise<Connection> {
   const config = (await readConfig(deps)) ?? { profiles: {} };
-  const name = checkedProfileName(options.profile ?? settingEnvOf(deps, 'PROFILE') ?? config.default_profile ?? 'main');
+  const named = options.profile ?? settingEnvOf(deps, 'PROFILE') ?? config.default_profile;
+  const name = checkedProfileName(named ?? 'main');
   const profile = hasProfile(config, name) ? config.profiles[name] : undefined;
-  if (options.profile !== undefined && profile === undefined) throw usage('接続先が無い');
-  const url = urlOf(deps, profile);
-  const token = envOf(deps, 'BANMEN_TOKEN') ?? profile?.token;
+  // 名指しした接続先が無いのは打ち間違いか消し忘れ。黙って既定の URL へ送らない。名指しの無い既定の main だけは無くてよい
+  if (named !== undefined && profile === undefined) throw usage('接続先が無い');
+  const { url, token } = urlAndTokenOf(deps, profile);
   if (!token) throw usage('token の設定が必要');
   // 空白や改行を含む値は Authorization ヘッダーに置けず、fetch の誤りの message に値が入る。送る前に止める（値は出さない）
   if (!HEADER_SAFE_TOKEN.test(token)) throw usage('token に使えない文字がある（空白、改行、ASCII 以外）');

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ENTRY = fileURLToPath(new URL('../bop.ts', import.meta.url));
 
-function sg(argv: string[], env: Record<string, string>, cwd: string): Promise<{ code: number; stderr: string }> {
+function bop(argv: string[], env: Record<string, string>, cwd: string): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve) => {
     const child = execFile(
       process.execPath,
@@ -27,10 +27,10 @@ function sg(argv: string[], env: Record<string, string>, cwd: string): Promise<{
 describe('XDG_CONFIG_HOME が絶対パスでないとき', () => {
   for (const xdg of ['relative/config', './config', '~/config']) {
     test(`${xdg} は使わず、~/.config/banmen/config.json に書く`, async () => {
-      const home = mkdtempSync(join(tmpdir(), 'sg-review-home-'));
-      const cwd = mkdtempSync(join(tmpdir(), 'sg-review-cwd-'));
+      const home = mkdtempSync(join(tmpdir(), 'bop-review-home-'));
+      const cwd = mkdtempSync(join(tmpdir(), 'bop-review-cwd-'));
       try {
-        const result = await sg(
+        const result = await bop(
           ['config', 'set', 'url', 'https://guild.example'],
           { HOME: home, XDG_CONFIG_HOME: xdg },
           cwd,
@@ -56,7 +56,7 @@ describe('前の置き場所（~/.config/scrum-guild/config.json）だけがあ�
       mkdirSync(join(home, '.config', 'scrum-guild'), { recursive: true });
       const before = { default_profile: 'main', profiles: { main: { url: 'https://guild.example', token: 'old' } } };
       writeFileSync(legacy, JSON.stringify(before));
-      const result = await sg(['config', 'set', 'org', 'aoba'], { HOME: home }, home);
+      const result = await bop(['config', 'set', 'org', 'aoba'], { HOME: home }, home);
       assert.equal(result.code, 0, result.stderr);
       const written = JSON.parse(readFileSync(join(home, '.config', 'banmen', 'config.json'), 'utf8')) as unknown;
       assert.deepEqual(written, { profiles: { main: { org: 'aoba' } } });

@@ -12,6 +12,11 @@
   "bin": {
     "bop": "./bop.ts"
   },
+  "exports": {
+    "./lib/main.ts": "./lib/main.ts",
+    "./lib/mcp-server.ts": "./lib/mcp-server.ts",
+    "./lib/mcp-tools.ts": "./lib/mcp-tools.ts"
+  },
   "scripts": {
     "bop": "node bop.ts",
     "test": "node --test lib/*.test.ts",

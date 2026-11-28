@@ -16,7 +16,7 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` の版�
 
 - `main` に直接コミットも push もしない。変更は PR を通し、CI を通す
 - 出力、終了コード、URL とトークンの扱いを変えるときは、同じ PR で `README.md` も直す
-- `lib/main.ts` と `lib/mcp-tools.ts` は node の組み込みも MCP の SDK も import しない（Banmen のサーバーのテストが Workers の実行環境から呼ぶ）。SDK を import するのは `lib/mcp-server.ts` だけ
+- `package.json` の `exports` に出す3つ（`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）は Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
 - どの出力にもトークンと設定の中身を出さない。誤りの message に URL やトークンを入れない
-- 版を上げるときは `package.json` の `version` と `lib/version.ts` を一緒に直し、`v<版>` のタグを打つ
+- 版は `package.json` の `version` の1か所に置く（`lib/version.ts` が JSON の import で読む）。上げたら `v<版>` のタグを打つ
 - 例のデータはすべて架空にし、実在の名前を混ぜない

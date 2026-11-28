@@ -16,7 +16,7 @@ function memoryStore(initial: Config): ConfigStore & { current(): Config } {
   };
 }
 
-async function sg(argv: string[], config: ConfigStore, env: Record<string, string> = {}) {
+async function bop(argv: string[], config: ConfigStore, env: Record<string, string> = {}) {
   const urls: string[] = [];
   let stderr = '';
   const code = await main(argv, {
@@ -44,21 +44,21 @@ describe('URL の問い合わせと断片', () => {
   for (const url of ['https://guild.example/?mode=a', 'https://guild.example/#top', 'https://guild.example?']) {
     test(`config set url ${url} は 2 で、保存しない`, async () => {
       const config = memoryStore(base());
-      const result = await sg(['config', 'set', 'url', url], config);
+      const result = await bop(['config', 'set', 'url', url], config);
       assert.equal(result.code, 2, result.stderr);
       assert.equal(JSON.parse(result.stderr).error.code, 'usage');
       assert.deepEqual(config.current(), base());
     });
 
     test(`使うときも ${url} は 2 で、送らない`, async () => {
-      const result = await sg(['ops'], memoryStore(base()), { BANMEN_URL: url, BANMEN_TOKEN: TOKEN });
+      const result = await bop(['ops'], memoryStore(base()), { BANMEN_URL: url, BANMEN_TOKEN: TOKEN });
       assert.equal(result.code, 2, result.stderr);
       assert.deepEqual(result.urls, []);
     });
   }
 
   test('パスを含む URL は受け付け、その下に /api を足す', async () => {
-    const result = await sg(['ops'], memoryStore(base()), {
+    const result = await bop(['ops'], memoryStore(base()), {
       BANMEN_URL: 'https://guild.example/team/',
       BANMEN_TOKEN: TOKEN,
     });

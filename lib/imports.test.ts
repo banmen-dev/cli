@@ -1,4 +1,4 @@
-// main.ts と mcp-tools.ts は Banmen の Workers のテストからも呼ぶので、node の組み込みを import しない
+// exports に出すファイルは Banmen のテストが Workers の実行環境から引くので、node の組み込みを import しない
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -21,10 +21,21 @@ function specifiersOf(source: string): string[] {
   return [...source.matchAll(pattern)].map((match) => match[1]!);
 }
 
-test('lib/main.ts は node の組み込みを import せず、取り込む lib/version.ts も同じ', () => {
-  const specifiers = specifiersOf(readFileSync(join(cliDir, 'lib', 'main.ts'), 'utf8'));
-  assert.deepEqual(specifiers, ['./version.ts']);
-  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'version.ts'), 'utf8')), []);
+const EXPORTED = ['lib/main.ts', 'lib/mcp-server.ts', 'lib/mcp-tools.ts'];
+
+test('package.json の exports は、Banmen のテストが引く3つのファイルだけを出す', () => {
+  const pkg = JSON.parse(readFileSync(join(cliDir, 'package.json'), 'utf8')) as { exports: Record<string, string> };
+  assert.deepEqual(pkg.exports, Object.fromEntries(EXPORTED.map((path) => [`./${path}`, `./${path}`])));
+});
+
+test('exports の3つと、それが取り込む lib/version.ts は node の組み込みを直に import しない', () => {
+  for (const path of [...EXPORTED, 'lib/version.ts']) {
+    for (const specifier of specifiersOf(readFileSync(join(cliDir, path), 'utf8'))) {
+      assert.ok(!specifier.startsWith('node:'), `${path} が ${specifier} を import している`);
+    }
+  }
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'main.ts'), 'utf8')), ['./version.ts']);
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'version.ts'), 'utf8')), ['../package.json']);
 });
 
 test('lib/mcp-tools.ts は node の組み込みと MCP の SDK を import しない', () => {
