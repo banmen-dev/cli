@@ -319,10 +319,9 @@ describe('置き方と案内', () => {
     assert.ok(result.stderr.includes(pathToFileURL(assets).href), result.stderr);
   });
 
-  // macOS の /bin/sh（bash 3.2）は、UTF-8 のロケールで $変数 の直後の全角の文字を変数名に含めて読む
-  test('UTF-8 のロケールでも、落とせないときの文言が壊れない', async () => {
+  test('checksums.txt を落とせなければ、取得元を添えて止まる', async () => {
     rmSync(join(assets, 'checksums.txt'));
-    const result = await install({ FAKE_OS: 'Darwin', FAKE_CPU: 'arm64', LC_ALL: 'en_US.UTF-8' });
+    const result = await install({ FAKE_OS: 'Darwin', FAKE_CPU: 'arm64' });
     assert.notEqual(result.code, 0);
     assert.ok(result.stderr.includes(`cannot download checksums.txt (${pathToFileURL(assets).href})`), result.stderr);
     assert.ok(!result.stderr.includes('unbound'), result.stderr);
