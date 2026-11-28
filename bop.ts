@@ -9,7 +9,10 @@ import { CliError, main, reportOf, type CliDeps } from './lib/main.ts';
 const verboseFetch = process.env.BUN_CONFIG_VERBOSE_FETCH;
 if (verboseFetch && verboseFetch !== '0' && verboseFetch !== 'false') {
   const report = reportOf(
-    new CliError('usage', 'BUN_CONFIG_VERBOSE_FETCH を付けたまま動かすとトークンが標準エラーに出る。外してから打つ'),
+    new CliError(
+      'usage',
+      'running with BUN_CONFIG_VERBOSE_FETCH set prints the token to standard error; unset it and run again',
+    ),
   );
   process.stderr.write(report.text + '\n');
   process.exit(report.exitCode);

@@ -121,7 +121,11 @@ describe('listTools', () => {
         ['task-edit', 'タスクを書き換える', false],
         ['task-get', 'タスクを返す', true],
         ['who-am-i', 'ログインしているアカウントを返す', true],
-        ['pick', '分岐の入力\n分岐: kind=a の必須: workspace_id, kind / kind=b の必須: workspace_id, kind', false],
+        [
+          'pick',
+          '分岐の入力\nbranches: kind=a requires: workspace_id, kind / kind=b requires: workspace_id, kind',
+          false,
+        ],
       ],
     );
     const expected: Record<string, unknown> = { ...catalog.operations[0]!.input_schema };
@@ -251,7 +255,7 @@ describe('最上位が oneOf と anyOf の入力は、1つの object に平ら�
     assert.deepEqual(properties.workspace_id, { type: 'string' });
     // 分岐ごとの条件を description の末尾に足す
     assert.ok(tools[0]!.description.startsWith('人を招待する'));
-    assert.ok(tools[0]!.description.includes('分岐'));
+    assert.ok(tools[0]!.description.includes('branches:'));
     assert.ok(tools[0]!.description.includes('provider=github'));
     assert.ok(tools[0]!.description.includes('email'));
 
@@ -410,7 +414,7 @@ describe('--allow-write（allowWrite）', () => {
     assert.equal(result.isError, true);
     const body = JSON.parse(result.content[0]!.text);
     assert.equal(body.error.code, 'usage');
-    assert.match(body.error.message, /一覧に無い/);
+    assert.match(body.error.message, /not in the list/);
     assert.equal(server.calls().length, 0);
   });
 

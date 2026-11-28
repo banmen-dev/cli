@@ -83,7 +83,7 @@ describe('SG_URL と SG_TOKEN', () => {
     const result = await run(['ops'], LEGACY_PAIR);
     assert.equal(result.code, 2);
     assert.equal(result.stdout, '');
-    assert.equal(usageMessageOf(result.stderr), 'token の設定が必要');
+    assert.equal(usageMessageOf(result.stderr), 'a token is required');
     assert.deepEqual(result.calls, []);
     assert.ok(!result.stderr.includes(TOKEN_OLD));
   });
@@ -101,7 +101,7 @@ describe('SG_URL と SG_TOKEN', () => {
   test('BANMEN_URL だけと SG_TOKEN の組は、SG_TOKEN で補わず使い方の誤り', async () => {
     const result = await run(['ops'], { BANMEN_URL: URL_NEW, SG_TOKEN: TOKEN_OLD });
     assert.equal(result.code, 2);
-    assert.equal(usageMessageOf(result.stderr), 'BANMEN_URL と BANMEN_TOKEN は両方を設定する');
+    assert.equal(usageMessageOf(result.stderr), 'set both BANMEN_URL and BANMEN_TOKEN');
     assert.deepEqual(result.calls, []);
   });
 });
@@ -112,14 +112,14 @@ describe('SG_ORG、SG_WORKSPACE、SG_PROFILE', () => {
   test('SG_ORG は組織にならない', async () => {
     const result = await run(['call', 'lantern-org'], { ...pair, SG_ORG: 'kaede' });
     assert.equal(result.code, 2);
-    assert.equal(usageMessageOf(result.stderr), 'org が必要');
+    assert.equal(usageMessageOf(result.stderr), 'org is required');
     assert.ok(result.calls.every((call) => !call.url.includes('/kaede/')));
   });
 
   test('SG_WORKSPACE はワークスペースにならない', async () => {
     const result = await run(['call', 'lantern-ws'], { ...pair, BANMEN_ORG: 'aoba', SG_WORKSPACE: 'ws-old' });
     assert.equal(result.code, 2);
-    assert.equal(usageMessageOf(result.stderr), 'workspace が必要');
+    assert.equal(usageMessageOf(result.stderr), 'workspace is required');
   });
 
   test('SG_PROFILE は接続先を選ばない', async () => {
@@ -149,7 +149,7 @@ describe('旧名の注意', () => {
     const { stdout, stderr } = w.output();
     assert.equal(code, 2);
     assert.equal(stdout, '');
-    assert.equal(usageMessageOf(stderr), 'token の設定が必要');
+    assert.equal(usageMessageOf(stderr), 'a token is required');
     assert.deepEqual(w.calls, []);
   });
 });

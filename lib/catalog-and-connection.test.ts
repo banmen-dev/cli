@@ -168,7 +168,7 @@ describe('選んだ接続先と環境変数のトークン', () => {
       // 文言は実装の定数を import せず、要点を固定する
       assert.match(
         usageMessageOf(result.stderr),
-        /^選んだ接続先が url か token を持つので、BANMEN_TOKEN だけは使えない/,
+        /^the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone/,
       );
       assert.deepEqual(result.calls, []);
       assert.ok(!result.stderr.includes(TOKEN_WRITE));
@@ -217,7 +217,7 @@ describe('選んだ接続先と環境変数のトークン', () => {
       const dangling: Config = { ...(named === undefined ? {} : { default_profile: named }), profiles: {} };
       const result = await run(['ops'], env, dangling);
       assert.equal(result.code, 2);
-      assert.equal(usageMessageOf(result.stderr), '接続先が無い');
+      assert.equal(usageMessageOf(result.stderr), 'the profile does not exist');
       assert.deepEqual(result.calls, []);
     });
   }
@@ -232,7 +232,7 @@ describe('選んだ接続先と環境変数のトークン', () => {
       ] as const) {
         const result = await run([...argv], env, { ...extra, profiles: {} });
         assert.equal(result.code, 2, `${argv.join(' ')} ${JSON.stringify(env)}`);
-        assert.equal(usageMessageOf(result.stderr), '接続先が無い');
+        assert.equal(usageMessageOf(result.stderr), 'the profile does not exist');
         assert.deepEqual(result.calls, []);
       }
     });

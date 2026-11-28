@@ -553,7 +553,7 @@ describe('コマンドの名前', () => {
   test('無いコマンドは使い方の誤りで、一覧に mcp を含める（mcp は入口の bop.ts が処理する）', async () => {
     const result = await bop(['nope']);
     usageError(result);
-    assert.match(JSON.parse(result.stderr).error.message, /ops、call、config、mcp/);
+    assert.match(JSON.parse(result.stderr).error.message, /ops, call, config, mcp, --version, -v/);
   });
 });
 

@@ -51,15 +51,17 @@ test('lib/version.ts の版は package.json の version と同じ', async () => 
   assert.equal(VERSION, pkg.version);
 });
 
-test('bop --version は設定もトークンも無いまま版を1行出して 0 で、どこにも送らない', async () => {
-  const w = world();
-  assert.equal(await main(['--version'], w.deps), 0);
-  assert.deepEqual(w.output(), { stdout: `${VERSION}\n`, stderr: '', fetched: false });
-});
+for (const flag of ['--version', '-v']) {
+  test(`bop ${flag} は設定もトークンも無いまま版を1行出して 0 で、どこにも送らない`, async () => {
+    const w = world();
+    assert.equal(await main([flag], w.deps), 0);
+    assert.deepEqual(w.output(), { stdout: `${VERSION}\n`, stderr: '', fetched: false });
+  });
 
-test('bop --version に余分な引数があれば使い方の誤り', async () => {
-  const w = world();
-  assert.equal(await main(['--version', 'ops'], w.deps), 2);
-  assert.equal(JSON.parse(w.output().stderr).error.code, 'usage');
-  assert.equal(w.output().stdout, '');
-});
+  test(`bop ${flag} に余分な引数があれば使い方の誤り`, async () => {
+    const w = world();
+    assert.equal(await main([flag, 'ops'], w.deps), 2);
+    assert.equal(JSON.parse(w.output().stderr).error.code, 'usage');
+    assert.equal(w.output().stdout, '');
+  });
+}

@@ -24,15 +24,15 @@ export type CliDeps = {
 export async function main(argv: string[], deps: CliDeps): Promise<number> {
   try {
     const command = argv[0];
-    if (command === '--version') {
-      if (argv.length !== 1) throw usage('--version に余分な引数がある');
+    if (command === '--version' || command === '-v') {
+      if (argv.length !== 1) throw usage(`unexpected extra arguments after ${command}`);
       deps.stdout(VERSION + '\n');
       return 0;
     }
     if (command === 'config') return await configCommand(argv.slice(1), deps);
     if (command === 'ops') return await opsCommand(argv.slice(1), deps);
     if (command === 'call') return await callCommand(argv.slice(1), deps);
-    throw usage('コマンドは ops、call、config、mcp、--version のいずれか');
+    throw usage('the command must be one of ops, call, config, mcp, --version, -v');
   } catch (error) {
     const report = reportOf(error);
     deps.stderr(report.text + '\n');
@@ -50,7 +50,7 @@ export function reportOf(error: unknown): { text: string; exitCode: number } {
     };
   }
   // 想定外の失敗。元の message には設定やヘッダーの値が入りうるので出さない
-  return { text: JSON.stringify({ error: { code: 'internal_error', message: '想定外の失敗' } }), exitCode: 1 };
+  return { text: JSON.stringify({ error: { code: 'internal_error', message: 'unexpected failure' } }), exitCode: 1 };
 }
 
 // この版の bop が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
@@ -93,8 +93,8 @@ export const usage = (message: string) => new CliError('usage', message);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const REQUEST_TIMEOUT_MS = 30_000;
-export const UNLISTED_OPERATION = '操作が一覧に無い（無い操作か、このトークンでは呼べない操作）';
-const URL_MESSAGE = 'url が不正（http か https、認証情報なし。http は localhost のみ）';
+export const UNLISTED_OPERATION = 'operation not in the list (it does not exist, or this token cannot call it)';
+const URL_MESSAGE = 'invalid url (http or https, no credentials; http only for localhost)';
 // 接続先の名前にできない。オブジェクトの組み込みの項目を引かないため
 const FORBIDDEN_PROFILE_NAMES = ['__proto__', 'constructor', 'prototype'];
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -116,10 +116,10 @@ async function readConfig(deps: CliDeps): Promise<Config | undefined> {
   try {
     config = await deps.config.read();
   } catch {
-    throw usage('設定ファイルを読めない');
+    throw usage('cannot read the config file');
   }
   if (config === undefined) return undefined;
-  if (!isConfig(config)) throw usage('設定ファイルの形が不正');
+  if (!isConfig(config)) throw usage('the config file has an invalid shape');
   return config;
 }
 
@@ -128,7 +128,7 @@ async function writeConfig(deps: CliDeps, config: Config): Promise<void> {
   try {
     await deps.config.write(config);
   } catch {
-    throw usage('設定ファイルを書けない');
+    throw usage('cannot write the config file');
   }
 }
 
@@ -150,7 +150,7 @@ function isConfig(value: unknown): value is Config {
 }
 
 function checkedProfileName(name: string): string {
-  if (FORBIDDEN_PROFILE_NAMES.includes(name)) throw usage('接続先の名前に使えない');
+  if (FORBIDDEN_PROFILE_NAMES.includes(name)) throw usage('this name cannot be used for a profile');
   return name;
 }
 
@@ -175,16 +175,16 @@ function checkedUrl(raw: string): string {
 async function configCommand(args: string[], deps: CliDeps): Promise<number> {
   const { options, positional } = optionsOf(args);
   if (options.extra.length > 0 || options.org !== undefined || options.workspace !== undefined) {
-    throw usage('config に余分な引数がある');
+    throw usage('unexpected extra arguments for config');
   }
   const config = (await readConfig(deps)) ?? { profiles: {} };
   if (positional[0] === 'set') {
     const key = positional[1] as 'url' | 'org' | 'workspace' | 'token' | undefined;
-    if (!key || !['url', 'org', 'workspace', 'token'].includes(key)) throw usage('config set の項目が不正');
+    if (!key || !['url', 'org', 'workspace', 'token'].includes(key)) throw usage('invalid key for config set');
     if (key === 'token') {
-      if (positional.length !== 2) throw usage('token は標準入力から指定する');
+      if (positional.length !== 2) throw usage('give the token on standard input');
     } else {
-      if (positional.length !== 3 || positional[2] === undefined) throw usage('config set の値が無い');
+      if (positional.length !== 3 || positional[2] === undefined) throw usage('config set needs a value');
     }
     const profileName = checkedProfileName(
       options.profile ?? settingEnvOf(deps, 'PROFILE') ?? config.default_profile ?? 'main',
@@ -193,7 +193,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     if (key === 'url') value = checkedUrl(value);
     if (key === 'token') {
       value = (await deps.readStdin()).replace(/(?:\r\n|\n|\r)+$/, '');
-      if (value === '') throw usage('標準入力のトークンが空');
+      if (value === '') throw usage('the token on standard input is empty');
     }
     const next = structuredClone(config);
     if (!hasProfile(next, profileName)) next.profiles[profileName] = {};
@@ -204,7 +204,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
   if (positional[0] === 'use') {
     const name = positional[1];
     if (positional.length !== 2 || name === undefined || !hasProfile(config, checkedProfileName(name))) {
-      throw usage('存在する接続先を指定する');
+      throw usage('give an existing profile');
     }
     config.default_profile = name;
     await writeConfig(deps, config);
@@ -216,7 +216,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     deps.stdout(JSON.stringify(shown, null, 2) + '\n');
     return 0;
   }
-  throw usage('config の使い方が不正');
+  throw usage('invalid config usage');
 }
 
 export type Options = { profile?: string; org?: string; workspace?: string; extra: string[] };
@@ -232,9 +232,9 @@ function optionsOf(args: string[]): { positional: string[]; options: Options } {
     }
     const key = arg.slice(2);
     const value = args[++i];
-    if (value === undefined || value.startsWith('--')) throw usage(`--${key} の値が無い`);
+    if (value === undefined || value.startsWith('--')) throw usage(`--${key} needs a value`);
     if (key === 'profile' || key === 'org' || key === 'workspace') {
-      if (options[key] !== undefined) throw usage(`--${key} が重なっている`);
+      if (options[key] !== undefined) throw usage(`--${key} is given more than once`);
       options[key] = value;
     } else options.extra.push(key, value);
   }
@@ -245,7 +245,7 @@ async function jsonOf(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {
-    throw new CliError('invalid_response', '応答が JSON でない');
+    throw new CliError('invalid_response', 'the response is not JSON');
   }
 }
 
@@ -270,14 +270,14 @@ export async function catalogFor(deps: CliDeps, connection: Connection): Promise
   const response = await request(deps, connection, '/api/operation-list', {});
   if (!response.ok) throw await apiError(response);
   const body = await jsonOf(response);
-  if (!isCatalog(body)) throw new CliError('invalid_response', '操作一覧の応答の形が不正');
+  if (!isCatalog(body)) throw new CliError('invalid_response', 'the operation list response has an invalid shape');
   return body.operations.filter((item) => SCOPES.includes(item.scope as string)) as CatalogOperation[];
 }
 
 async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
   const { positional, options } = optionsOf(args);
-  if (positional.length > 1) throw usage('ops の操作名が多い');
-  if (options.extra.length > 0) throw usage('ops に余分な引数がある');
+  if (positional.length > 1) throw usage('ops takes at most one operation name');
+  if (options.extra.length > 0) throw usage('unexpected extra arguments for ops');
   const connection = await connectionOf(options, deps);
   const catalog = await catalogFor(deps, connection);
   const operation = positional[0] === undefined ? undefined : catalog.find((item) => item.name === positional[0]);
@@ -286,9 +286,9 @@ async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
   return 0;
 }
 
-const PAIR_MESSAGE = 'BANMEN_URL と BANMEN_TOKEN は両方を設定する';
+const PAIR_MESSAGE = 'set both BANMEN_URL and BANMEN_TOKEN';
 const ENV_TOKEN_ONLY_MESSAGE =
-  '選んだ接続先が url か token を持つので、BANMEN_TOKEN だけは使えない（BANMEN_URL と BANMEN_TOKEN の組にする）';
+  'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (set BANMEN_URL and BANMEN_TOKEN together)';
 
 // URL とトークンは同じ出どころから取る。
 // - BANMEN_URL があれば BANMEN_TOKEN も要る（設定のトークンを、明示した別のサーバーへ送らない）
@@ -320,11 +320,12 @@ export async function connectionOf(options: Options, deps: CliDeps): Promise<Con
   const name = checkedProfileName(named ?? 'main');
   const profile = hasProfile(config, name) ? config.profiles[name] : undefined;
   // 名指しした接続先が無いのは打ち間違いか消し忘れ。黙って既定の URL へ送らない。名指しの無い既定の main だけは無くてよい
-  if (named !== undefined && profile === undefined) throw usage('接続先が無い');
+  if (named !== undefined && profile === undefined) throw usage('the profile does not exist');
   const { url, token } = urlAndTokenOf(deps, profile);
-  if (!token) throw usage('token の設定が必要');
+  if (!token) throw usage('a token is required');
   // 空白や改行を含む値は Authorization ヘッダーに置けず、fetch の誤りの message に値が入る。送る前に止める（値は出さない）
-  if (!HEADER_SAFE_TOKEN.test(token)) throw usage('token に使えない文字がある（空白、改行、ASCII 以外）');
+  if (!HEADER_SAFE_TOKEN.test(token))
+    throw usage('the token has characters that cannot be used (whitespace, newlines, non-ASCII)');
   return {
     url: checkedUrl(url),
     token,
@@ -346,20 +347,20 @@ function parseInput(text: string | undefined): Record<string, unknown> {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw usage('JSON が不正');
+    throw usage('the JSON is invalid');
   }
-  if (!isRecord(parsed)) throw usage('JSON が不正');
+  if (!isRecord(parsed)) throw usage('the JSON is invalid');
   // 1e400 は JSON.parse が Infinity にし、JSON.stringify が null に変えて送ってしまう
-  if (hasNonFiniteNumber(parsed)) throw usage('JSON に有限でない数がある');
+  if (hasNonFiniteNumber(parsed)) throw usage('the JSON has a number that is not finite');
   return parsed;
 }
 
 async function callCommand(args: string[], deps: CliDeps): Promise<number> {
   const { positional, options } = optionsOf(args);
   const name = positional.shift();
-  if (!name || positional.length > 1) throw usage('call の操作名または JSON が不正');
+  if (!name || positional.length > 1) throw usage('call needs an operation name and at most one JSON argument');
   const keys = options.extra.filter((_, index) => index % 2 === 0);
-  if (new Set(keys).size !== keys.length) throw usage('同じ項目の引数が重なっている');
+  if (new Set(keys).size !== keys.length) throw usage('the same argument is given more than once');
   // つながる前に確かめられる誤りは、サーバーに問い合わせる前に 2 にする
   const input = parseInput(positional[0]);
   const connection = await connectionOf(options, deps);
@@ -382,9 +383,9 @@ export async function callOperation(
   operation: CatalogOperation,
   input: Record<string, unknown>,
 ): Promise<unknown> {
-  if (operation.scope !== 'outside' && !connection.org) throw usage('org が必要');
+  if (operation.scope !== 'outside' && !connection.org) throw usage('org is required');
   if (operation.scope === 'workspace' && input.workspace_id === undefined) {
-    if (!connection.workspace) throw usage('workspace が必要');
+    if (!connection.workspace) throw usage('workspace is required');
     input.workspace_id = connection.workspace;
   }
   const path =
@@ -406,9 +407,9 @@ export async function connectionFromArgs(
   const isFlag = (arg: string, index: number) =>
     arg === '--allow-write' && !['--profile', '--org', '--workspace'].includes(args[index - 1] ?? '');
   const flags = args.filter(isFlag);
-  if (flags.length > 1) throw usage('--allow-write が重なっている');
+  if (flags.length > 1) throw usage('--allow-write is given more than once');
   const { positional, options } = optionsOf(args.filter((arg, index) => !isFlag(arg, index)));
-  if (positional.length > 0 || options.extra.length > 0) throw usage('mcp に余分な引数がある');
+  if (positional.length > 0 || options.extra.length > 0) throw usage('unexpected extra arguments for mcp');
   return { connection: await connectionOf(options, deps), allowWrite: flags.length === 1 };
 }
 
@@ -436,9 +437,9 @@ function typesOf(schema: JsonSchema): Set<string> {
 }
 
 function valueOf(raw: string, schema: JsonSchema | undefined): unknown {
-  if (!schema) throw usage('入力に無い項目');
+  if (!schema) throw usage('the operation has no such input');
   const types = [...typesOf(schema)];
-  if (types.includes('object') || types.includes('array')) throw usage('object と array は引数にできない');
+  if (types.includes('object') || types.includes('array')) throw usage('object and array cannot be given as arguments');
   if (raw === 'null' && types.includes('null')) return null;
   // string 以外の型に変えられる値はその型にし、変えられず string を許すなら文字列のまま送る。どれにも合わなければ使い方の誤り
   if (types.includes('boolean')) {
@@ -452,8 +453,8 @@ function valueOf(raw: string, schema: JsonSchema | undefined): unknown {
   }
   if (types.includes('string')) return raw;
   const wanted = ['boolean', 'integer', 'number'].find((type) => types.includes(type));
-  if (wanted) throw usage(`${wanted} の値が不正`);
-  throw usage('引数の型を変えられない');
+  if (wanted) throw usage(`invalid ${wanted} value`);
+  throw usage('the argument cannot be converted to the input type');
 }
 
 // リダイレクトは追わない（Authorization を別のサーバーへ送らない）。Workers の実行環境は 'error' を投げるので 'manual' にし、3xx は !ok として扱う
