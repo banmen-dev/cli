@@ -134,7 +134,8 @@ describe('既定の接続先', () => {
 
   test('README に書いた既定の接続先も同じ値', async () => {
     const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
-    assert.ok(readme.includes(`URL を設定しなければ本番（\`${PRODUCTION}\`）へつなぐ`));
+    const stated = /URL を設定しなければ本番（`([^`]+)`）/.exec(readme)?.[1];
+    assert.equal(stated, PRODUCTION);
   });
 
   test('設定の url が空の文字列なら未設定と同じで、本番へつなぐ', async () => {
@@ -150,6 +151,7 @@ describe('選んだ接続先と環境変数のトークン', () => {
       main: { token: TOKEN_READ },
       read: { token: TOKEN_READ },
       local: { url: URL_LOCAL, token: TOKEN_READ },
+      urlonly: { url: URL_LOCAL },
     },
   };
 
@@ -157,16 +159,43 @@ describe('選んだ接続先と環境変数のトークン', () => {
     ['--profile で選んだ接続先がトークンを持つ', ['ops', '--profile', 'read'], { BANMEN_TOKEN: TOKEN_WRITE }],
     ['BANMEN_PROFILE で選んだ接続先がトークンを持つ', ['ops'], { BANMEN_PROFILE: 'read', BANMEN_TOKEN: TOKEN_WRITE }],
     ['既定の main がトークンを持つ', ['ops'], { BANMEN_TOKEN: TOKEN_WRITE }],
-    ['選んだ接続先が url を持つ', ['ops', '--profile', 'local'], { BANMEN_TOKEN: TOKEN_WRITE }],
+    ['選んだ接続先が url と token を持つ', ['ops', '--profile', 'local'], { BANMEN_TOKEN: TOKEN_WRITE }],
+    ['選んだ接続先が url だけを持つ', ['ops', '--profile', 'urlonly'], { BANMEN_TOKEN: TOKEN_WRITE }],
   ] as const) {
     test(`${label}とき、BANMEN_TOKEN だけを足すと使い方の誤りで、どこにも送らない`, async () => {
       const result = await run([...argv], env, config);
       assert.equal(result.code, 2);
-      assert.equal(usageMessageOf(result.stderr), 'BANMEN_URL と BANMEN_TOKEN は両方を設定する');
+      // 文言は実装の定数を import せず、要点を固定する
+      assert.match(
+        usageMessageOf(result.stderr),
+        /^選んだ接続先が url か token を持つので、BANMEN_TOKEN だけは使えない/,
+      );
       assert.deepEqual(result.calls, []);
       assert.ok(!result.stderr.includes(TOKEN_WRITE));
     });
   }
+
+  test('選んだ接続先が url も token も持たなければ（org だけ、空の token）、BANMEN_TOKEN だけで本番へ送る', async () => {
+    for (const profile of [{ org: 'aoba' }, { token: '' }]) {
+      const result = await run(
+        ['ops', '--profile', 'other'],
+        { BANMEN_TOKEN: TOKEN_WRITE },
+        { profiles: { other: profile } },
+      );
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(result.calls, [
+        { url: `${PRODUCTION}/api/operation-list`, authorization: `Bearer ${TOKEN_WRITE}` },
+      ]);
+    }
+  });
+
+  test('本番へ別のトークンで向けるなら、BANMEN_URL に本番の URL を明示する', async () => {
+    const result = await run(['ops'], { BANMEN_URL: PRODUCTION, BANMEN_TOKEN: TOKEN_WRITE }, config);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(result.calls, [
+      { url: `${PRODUCTION}/api/operation-list`, authorization: `Bearer ${TOKEN_WRITE}` },
+    ]);
+  });
 
   test('BANMEN_URL と BANMEN_TOKEN の組は、--profile の接続先に勝つ', async () => {
     const result = await run(
@@ -192,6 +221,32 @@ describe('選んだ接続先と環境変数のトークン', () => {
       assert.deepEqual(result.calls, []);
     });
   }
+
+  // 組み込みの項目の名前（toString など）を、継承した項目から接続先として拾わない
+  for (const name of ['toString', 'hasOwnProperty', 'valueOf']) {
+    test(`設定に無い ${name} を名指しすると、接続先が無い使い方の誤りで、送らない`, async () => {
+      for (const [argv, env, extra] of [
+        [['ops', '--profile', name], { BANMEN_TOKEN: TOKEN_WRITE }, {}],
+        [['ops'], { BANMEN_PROFILE: name, BANMEN_TOKEN: TOKEN_WRITE }, {}],
+        [['ops'], { BANMEN_TOKEN: TOKEN_WRITE }, { default_profile: name }],
+      ] as const) {
+        const result = await run([...argv], env, { ...extra, profiles: {} });
+        assert.equal(result.code, 2, `${argv.join(' ')} ${JSON.stringify(env)}`);
+        assert.equal(usageMessageOf(result.stderr), '接続先が無い');
+        assert.deepEqual(result.calls, []);
+      }
+    });
+  }
+
+  test('設定の default_profile が空の文字列なら未設定と同じで、main を使う', async () => {
+    const result = await run(
+      ['ops'],
+      {},
+      { default_profile: '', profiles: { main: { url: URL_LOCAL, token: TOKEN_READ } } },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(result.calls, [{ url: `${URL_LOCAL}/api/operation-list`, authorization: `Bearer ${TOKEN_READ}` }]);
+  });
 });
 
 describe('MCP の版', () => {

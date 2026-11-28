@@ -13,7 +13,7 @@ git clone https://github.com/banmen-dev/cli.git
 cd cli
 pnpm install
 mkdir -p ~/.local/bin
-ln -s "$PWD/bop.ts" ~/.local/bin/bop   # PATH の通ったディレクトリに置く
+ln -sf "$PWD/bop.ts" ~/.local/bin/bop   # PATH の通ったディレクトリに置く（-f で前のリンクを置き換える）
 bop --version
 ```
 
@@ -32,10 +32,11 @@ bop config show                                          # トークンを伏せ
 ```
 
 - 接続先: URL を設定しなければ本番（`https://banmen.ucan-lab.workers.dev`）へつなぐ。別のサーバーへ向けるときは `bop config set url <URL>` で設定する
-- 接続先の名前: `--profile <名前>` で接続先を分けて設定でき、`bop config use <名前>` で既定を選ぶ。`__proto__`、`constructor`、`prototype` は名前にできない。`--profile`、`BANMEN_PROFILE`、設定の既定で名指しした接続先が無ければ使い方の誤り（名指しの無い既定の `main` だけは無くてよい）
+- 接続先の名前: `--profile <名前>` で接続先を分けて設定でき、`bop config use <名前>` で既定を選ぶ。`__proto__`、`constructor`、`prototype` は名前にできない。`--profile`、`BANMEN_PROFILE`、設定の既定で名指しした接続先が無ければ使い方の誤り（環境変数の `BANMEN_URL` と `BANMEN_TOKEN` の組があっても同じ。名指しの無い既定の `main` だけは無くてよい）
 - 保存先: `$XDG_CONFIG_HOME/banmen/config.json`（未設定、空、相対パスなら `~/.config/banmen/config.json`）。書くときの権限は本人だけが読める 0600
 - 環境変数: `BANMEN_URL`、`BANMEN_TOKEN`、`BANMEN_ORG`、`BANMEN_WORKSPACE`、`BANMEN_PROFILE` が設定に勝ち、`--profile` が `BANMEN_PROFILE` に勝つ。環境変数も設定も、空の値は未設定と同じ
-- URL とトークンの組: URL とトークンは同じ出どころから取る。`BANMEN_URL` と `BANMEN_TOKEN` の組は、選んだ接続先に勝つ。`BANMEN_URL` だけのときと、選んだ接続先が `url` か `token` を持つのに `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らず、読み取りのトークンの接続先を選んだつもりで別のトークンを使わないため）。URL をどこにも設定しなければ、トークンは本番へ送る
+- URL とトークンの組: URL とトークンは同じ出どころから取る。`BANMEN_URL` と `BANMEN_TOKEN` の組は、選んだ接続先に勝つ。`BANMEN_URL` だけのときと、選んだ接続先が `url` か `token` を持つのに `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らず、読み取りのトークンの接続先を選んだつもりで別のトークンを使わないため）。URL をどこにも設定しなければ、トークンは本番へ送る。設定にトークンを置いたまま別のトークンで本番を呼ぶなら、`BANMEN_URL` にも本番の URL を明示する
+- 組織とワークスペース: `BANMEN_URL` と `BANMEN_TOKEN` の組で別のサーバーへ向けても、`org` と `workspace` は `--org`・`--workspace`、`BANMEN_ORG`・`BANMEN_WORKSPACE`、選んだ接続先の設定の順に取る
 - URL の形: `https:` か、ループバック（`localhost`、`127.0.0.1`、`[::1]`）への `http:` だけ。認証情報、問い合わせ（`?`）、断片（`#`）を含む URL は使えない（パスは含めてよく、その下に `/api` を足す）。リダイレクトは追わず、応答を待つのは 30 秒まで
 
 ## 使い方
@@ -87,7 +88,7 @@ claude mcp add banmen-write -- bop mcp --profile <書き込みの接続先> --al
 - 権限: 既定では読み取りの操作だけを道具に出す。書き込みの道具は、`--allow-write` を付け、かつ書き込みのトークンのときだけ出る。`--allow-write` は道具の見せ方を決めるだけで、境界ではない。書き込みを確実に防ぐのは読み取りのトークン
 - 書き込みの道具を、Claude Code の許可（`permissions.allow`）に常には入れない。AI が読んだタスクの本文などの指示に従って、書き込みの道具を呼びかねない
 - 組織: トークンはアカウントのすべての組織に効く。組織を確実に分けるにはトークンを分ける
-- 環境変数: `BANMEN_URL` と `BANMEN_TOKEN` は `--profile` を明示しても設定に勝つ。Claude Code は起動したシェルの環境変数を道具のサーバーに引き継ぐので、読み取りだけで使うなら、書き込みのトークンの `BANMEN_TOKEN` を `export` したまま Claude Code を起動しない
+- 環境変数: `BANMEN_URL` と `BANMEN_TOKEN` の組は `--profile` を明示しても設定に勝つ。Claude Code は起動したシェルの環境変数を道具のサーバーに引き継ぐので、読み取りだけで使うなら、書き込みのトークンの組を `export` したまま Claude Code を起動しない。`BANMEN_TOKEN` だけが残っていて、`--profile` の接続先が `url` か `token` を持つと、`bop mcp` は起動の誤りで終わる
 - 標準出力は MCP のプロトコル専用。接続先の誤りは標準エラーに JSON を出して終了コード 2 で終わる
 
 ## 開発

@@ -53,11 +53,14 @@ export function reportOf(error: unknown): { text: string; exitCode: number } {
   return { text: JSON.stringify({ error: { code: 'internal_error', message: '想定外の失敗' } }), exitCode: 1 };
 }
 
+// この版の bop が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
+const SCOPE_NAMES = ['outside', 'organization', 'workspace'] as const;
+
 export type CatalogOperation = {
   name: string;
   description: string;
   mode: 'read' | 'write';
-  scope: 'outside' | 'organization' | 'workspace';
+  scope: (typeof SCOPE_NAMES)[number];
   input_schema: JsonSchema;
   output_schema: JsonSchema;
 };
@@ -246,7 +249,7 @@ async function jsonOf(response: Response): Promise<unknown> {
   }
 }
 
-const SCOPES = ['outside', 'organization', 'workspace'];
+const SCOPES: readonly string[] = SCOPE_NAMES;
 function isCatalog(body: unknown): body is { operations: Record<string, unknown>[] } {
   return (
     isRecord(body) &&
@@ -284,6 +287,8 @@ async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
 }
 
 const PAIR_MESSAGE = 'BANMEN_URL と BANMEN_TOKEN は両方を設定する';
+const ENV_TOKEN_ONLY_MESSAGE =
+  '選んだ接続先が url か token を持つので、BANMEN_TOKEN だけは使えない（BANMEN_URL と BANMEN_TOKEN の組にする）';
 
 // URL とトークンは同じ出どころから取る。
 // - BANMEN_URL があれば BANMEN_TOKEN も要る（設定のトークンを、明示した別のサーバーへ送らない）
@@ -301,7 +306,7 @@ function urlAndTokenOf(deps: CliDeps, profile: Profile | undefined): { url: stri
     return { url: envUrl, token: envToken };
   }
   if (envToken !== undefined) {
-    if (profileUrl !== undefined || profileToken !== undefined) throw usage(PAIR_MESSAGE);
+    if (profileUrl !== undefined || profileToken !== undefined) throw usage(ENV_TOKEN_ONLY_MESSAGE);
     return { url: DEFAULT_URL, token: envToken };
   }
   return { url: profileUrl ?? DEFAULT_URL, token: profileToken };
@@ -310,7 +315,8 @@ function urlAndTokenOf(deps: CliDeps, profile: Profile | undefined): { url: stri
 export type Connection = { url: string; token: string; org?: string; workspace?: string };
 export async function connectionOf(options: Options, deps: CliDeps): Promise<Connection> {
   const config = (await readConfig(deps)) ?? { profiles: {} };
-  const named = options.profile ?? settingEnvOf(deps, 'PROFILE') ?? config.default_profile;
+  // 設定の空の default_profile は未設定と同じ（空の BANMEN_PROFILE とそろえる）
+  const named = options.profile ?? settingEnvOf(deps, 'PROFILE') ?? (config.default_profile || undefined);
   const name = checkedProfileName(named ?? 'main');
   const profile = hasProfile(config, name) ? config.profiles[name] : undefined;
   // 名指しした接続先が無いのは打ち間違いか消し忘れ。黙って既定の URL へ送らない。名指しの無い既定の main だけは無くてよい

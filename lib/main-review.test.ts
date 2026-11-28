@@ -131,14 +131,19 @@ describe('空の環境変数は未設定として扱う', () => {
 });
 
 describe('URL とトークンは同じ出どころから取る', () => {
-  for (const [label, env] of [
-    ['BANMEN_URL だけ', { BANMEN_URL: URL_B }],
-    ['BANMEN_TOKEN だけ', { BANMEN_TOKEN: TOKEN_ENV }],
+  // 既定の設定は url と token を持つ接続先なので、BANMEN_TOKEN だけでも足せない
+  for (const [label, env, message] of [
+    ['BANMEN_URL だけ', { BANMEN_URL: URL_B }, 'BANMEN_URL と BANMEN_TOKEN は両方を設定する'],
+    [
+      'BANMEN_TOKEN だけ',
+      { BANMEN_TOKEN: TOKEN_ENV },
+      '選んだ接続先が url か token を持つので、BANMEN_TOKEN だけは使えない（BANMEN_URL と BANMEN_TOKEN の組にする）',
+    ],
   ] as const) {
     test(`${label}を設定すると 2 で、値を出さず、送らない`, async () => {
       const result = await bop(['ops'], { env });
       usageError(result, [URL_B, TOKEN_ENV, TOKEN_A]);
-      assert.equal(JSON.parse(result.stderr).error.message, 'BANMEN_URL と BANMEN_TOKEN は両方を設定する');
+      assert.equal(JSON.parse(result.stderr).error.message, message);
     });
   }
 
