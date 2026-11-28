@@ -51,7 +51,7 @@ function labelOf(branch: Branch, index: number): string {
   const labels = Object.entries(branch.properties)
     .filter(([, schema]) => isRecord(schema) && 'const' in schema)
     .map(([key, schema]) => `${key}=${String((schema as { const: unknown }).const)}`);
-  return labels.length > 0 ? labels.join(',') : `分岐${index + 1}`;
+  return labels.length > 0 ? labels.join(',') : `branch ${index + 1}`;
 }
 
 // Claude API は input_schema の最上位の oneOf、anyOf、allOf を受け付けないので、各分岐の properties の和集合の1つの object に平らにする。
@@ -81,14 +81,14 @@ function flatten(
     required = [...new Set([...required, ...common])];
     notes.push(
       ...group.map(
-        (branch, index) => `${labelOf(branch, index)} の必須: ${without(branch.required).join(', ') || 'なし'}`,
+        (branch, index) => `${labelOf(branch, index)} requires: ${without(branch.required).join(', ') || 'none'}`,
       ),
     );
   }
   const schema: Record<string, unknown> = { ...base, type: 'object', properties };
   delete schema.required;
   if (required.length > 0) schema.required = required;
-  return { schema, note: notes.length > 0 ? `分岐: ${notes.join(' / ')}` : '' };
+  return { schema, note: notes.length > 0 ? `branches: ${notes.join(' / ')}` : '' };
 }
 
 function toolOf(operation: CatalogOperation, connection: Connection): McpTool {

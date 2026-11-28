@@ -13,6 +13,7 @@ curl -fsSL https://github.com/banmen-dev/cli/releases/latest/download/install.sh
 bop --version
 ```
 
+- 版は `bop --version` か `bop -v` で1行出す。どちらもトークンと設定を読まず、何も送らない
 - `install.sh` は、OS と CPU に合う単体バイナリを [Releases](https://github.com/banmen-dev/cli/releases) から落とし、`checksums.txt` の SHA-256 と合うときだけ `~/.local/bin/bop` に置く。合わないとき、対応しない OS と CPU のときは、何も置かずに 0 以外で終わる。`sudo` は使わない
 - `~/.local/bin` が PATH に無ければ（macOS の既定には無い）、シェルの設定に足す1行を出す
 - 置き場所は `BOP_INSTALL_DIR`、版は `BOP_VERSION`（例 `0.2.0`）で変えられる。`curl … | BOP_VERSION=0.2.0 sh` のように `sh` の側に付ける
@@ -89,6 +90,8 @@ bop call task-get --task_id <ID>
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error"}` | 1 |
 | 使い方の誤り（サーバーへ送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
+
+誤りの `message` と `install.sh` の案内は英語で出す。呼び手は `code` と終了コードで分岐する（`message` の文は変わりうる）。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す。
 
 どの出力にもトークンと設定の中身を出さない。
 

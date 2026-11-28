@@ -101,7 +101,7 @@ describe('OS と CPU から資産を選ぶ', () => {
       const placed = join(installDir, 'bop');
       assert.equal(readFileSync(placed, 'utf8'), readFileSync(join(assets, item.asset), 'utf8'));
       assert.equal(statSync(placed).mode & 0o777, 0o755);
-      assert.ok(result.stdout.includes(`bop ${item.asset} を ${placed} に入れた`), result.stdout);
+      assert.ok(result.stdout.includes(`installed bop ${item.asset} at ${placed}`), result.stdout);
       assert.deepEqual(readdirSync(installDir), ['bop'], '一時のファイルを残さない');
     });
   }
@@ -165,7 +165,7 @@ describe('対応しない OS と CPU', () => {
       // 落とし先を無い場所にしても、落とせない誤りより先に止まる
       const result = await install({ FAKE_OS: os, FAKE_CPU: cpu, BOP_DOWNLOAD_URL: 'file:///nonexistent-bop-assets' });
       assert.notEqual(result.code, 0);
-      assert.ok(result.stderr.includes('対応していない'), result.stderr);
+      assert.ok(result.stderr.includes('unsupported OS or CPU'), result.stderr);
       assert.ok(result.stderr.includes('WSL'), result.stderr);
       assert.ok(!existsSync(installDir));
     });
@@ -177,7 +177,7 @@ describe('照合', () => {
     writeFileSync(join(assets, 'bop-linux-x64'), '#!/bin/sh\necho tampered\n');
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'x86_64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('SHA-256 が checksums.txt と合わない'), result.stderr);
+    assert.ok(result.stderr.includes('SHA-256 of bop-linux-x64 does not match checksums.txt'), result.stderr);
     assert.ok(!existsSync(installDir));
   });
 
@@ -191,7 +191,7 @@ describe('照合', () => {
     writeFileSync(join(assets, 'checksums.txt'), sums);
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'x86_64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('SHA-256 が checksums.txt と合わない'), result.stderr);
+    assert.ok(result.stderr.includes('SHA-256 of bop-linux-x64 does not match checksums.txt'), result.stderr);
     assert.equal(readFileSync(join(installDir, 'bop'), 'utf8'), 'previous');
     assert.deepEqual(readdirSync(installDir), ['bop']);
   });
@@ -204,7 +204,7 @@ describe('照合', () => {
     writeFileSync(join(assets, 'checksums.txt'), sums);
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'aarch64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('checksums.txt に bop-linux-arm64 が無い'), result.stderr);
+    assert.ok(result.stderr.includes('checksums.txt has no entry for bop-linux-arm64'), result.stderr);
     assert.ok(!existsSync(installDir));
   });
 
@@ -218,14 +218,14 @@ describe('照合', () => {
     writeFileSync(join(assets, 'checksums.txt'), `${sums}${real}  bop-linux-x64.old\n`);
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'x86_64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('checksums.txt に bop-linux-x64 が無い'), result.stderr);
+    assert.ok(result.stderr.includes('checksums.txt has no entry for bop-linux-x64'), result.stderr);
   });
 
   test('資産を落とせなければ止まり、何も置かない', async () => {
     rmSync(join(assets, 'bop-darwin-arm64'));
     const result = await install({ FAKE_OS: 'Darwin', FAKE_CPU: 'arm64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('bop-darwin-arm64 を落とせない'), result.stderr);
+    assert.ok(result.stderr.includes('cannot download bop-darwin-arm64'), result.stderr);
     assert.ok(!existsSync(installDir));
   });
 });
@@ -268,7 +268,7 @@ describe('置き方と案内', () => {
     writeFileSync(join(assets, 'checksums.txt'), checksumsOf(files));
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'x86_64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('起動できない'), result.stderr);
+    assert.ok(result.stderr.includes('cannot run in this environment'), result.stderr);
     assert.equal(readFileSync(join(installDir, 'bop'), 'utf8'), 'previous');
     assert.deepEqual(readdirSync(installDir), ['bop']);
   });
@@ -277,7 +277,7 @@ describe('置き方と案内', () => {
     mkdirSync(join(installDir, 'bop'), { recursive: true });
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'x86_64' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('ディレクトリ'), result.stderr);
+    assert.ok(result.stderr.includes('is a directory'), result.stderr);
     assert.deepEqual(readdirSync(installDir), ['bop']);
     assert.deepEqual(readdirSync(join(installDir, 'bop')), []);
   });
@@ -310,7 +310,7 @@ describe('置き方と案内', () => {
   test('HOME も BOP_INSTALL_DIR も無ければ、何が要るかを出して止まる', async () => {
     const result = await install({ FAKE_OS: 'Linux', FAKE_CPU: 'x86_64', HOME: '', BOP_INSTALL_DIR: '' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('HOME か BOP_INSTALL_DIR が要る'), result.stderr);
+    assert.ok(result.stderr.includes('HOME or BOP_INSTALL_DIR is required'), result.stderr);
   });
 
   test('BOP_DOWNLOAD_URL を使うときは、公式の Release でない場所から落とす旨を標準エラーに出す', async () => {
@@ -324,7 +324,7 @@ describe('置き方と案内', () => {
     rmSync(join(assets, 'checksums.txt'));
     const result = await install({ FAKE_OS: 'Darwin', FAKE_CPU: 'arm64', LC_ALL: 'en_US.UTF-8' });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes(`checksums.txt を落とせない（${pathToFileURL(assets).href}）`), result.stderr);
+    assert.ok(result.stderr.includes(`cannot download checksums.txt (${pathToFileURL(assets).href})`), result.stderr);
     assert.ok(!result.stderr.includes('unbound'), result.stderr);
   });
 
@@ -336,7 +336,7 @@ describe('置き方と案内', () => {
       BOP_VERSION: '0.2.0/../../evil',
     });
     assert.notEqual(result.code, 0);
-    assert.ok(result.stderr.includes('BOP_VERSION の形が不正'), result.stderr);
+    assert.ok(result.stderr.includes('BOP_VERSION has an invalid format'), result.stderr);
     assert.ok(!existsSync(installDir));
   });
 });

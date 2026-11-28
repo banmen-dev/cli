@@ -133,11 +133,11 @@ describe('空の環境変数は未設定として扱う', () => {
 describe('URL とトークンは同じ出どころから取る', () => {
   // 既定の設定は url と token を持つ接続先なので、BANMEN_TOKEN だけでも足せない
   for (const [label, env, message] of [
-    ['BANMEN_URL だけ', { BANMEN_URL: URL_B }, 'BANMEN_URL と BANMEN_TOKEN は両方を設定する'],
+    ['BANMEN_URL だけ', { BANMEN_URL: URL_B }, 'set both BANMEN_URL and BANMEN_TOKEN'],
     [
       'BANMEN_TOKEN だけ',
       { BANMEN_TOKEN: TOKEN_ENV },
-      '選んだ接続先が url か token を持つので、BANMEN_TOKEN だけは使えない（BANMEN_URL と BANMEN_TOKEN の組にする）',
+      'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (set BANMEN_URL and BANMEN_TOKEN together)',
     ],
   ] as const) {
     test(`${label}を設定すると 2 で、値を出さず、送らない`, async () => {
@@ -387,7 +387,7 @@ describe('一覧に無い操作', () => {
       assert.equal(result.code, 2);
       assert.equal(
         JSON.parse(result.stderr).error.message,
-        '操作が一覧に無い（無い操作か、このトークンでは呼べない操作）',
+        'operation not in the list (it does not exist, or this token cannot call it)',
       );
     }
   });

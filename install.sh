@@ -13,12 +13,12 @@ set -eu
 RELEASES=https://github.com/banmen-dev/cli/releases
 
 fail() {
-  printf 'bop の導入: %s\n' "$1" >&2
+  printf 'bop install: %s\n' "$1" >&2
   exit 1
 }
 
 unsupported() {
-  fail "対応していない OS か CPU（$(uname -s) $(uname -m)）。macOS と Linux の x64 と arm64 に対応する。Windows は WSL で Linux 版を使う"
+  fail "unsupported OS or CPU ($(uname -s) $(uname -m)). macOS and Linux on x64 and arm64 are supported. On Windows, use the Linux build under WSL"
 }
 
 detect_os() {
@@ -61,7 +61,7 @@ install_dir() {
   elif [ -n "${HOME:-}" ]; then
     target=$HOME/.local/bin
   else
-    fail 'HOME か BOP_INSTALL_DIR が要る'
+    fail 'HOME or BOP_INSTALL_DIR is required'
   fi
   case $target in
     /*) ;;
@@ -77,35 +77,35 @@ main() {
   arch=$(detect_arch "$os") || unsupported
   asset="bop-${os}-${arch}"
 
-  command -v curl >/dev/null 2>&1 || fail 'curl が要る'
-  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail 'SHA-256 を計る sha256sum か shasum が要る'
+  command -v curl >/dev/null 2>&1 || fail 'curl is required'
+  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail 'sha256sum or shasum is required to compute SHA-256'
 
   if [ -n "${BOP_DOWNLOAD_URL:-}" ]; then
     base=$BOP_DOWNLOAD_URL
     # checksums.txt も同じ場所から来るので、照合は場所そのものの正しさを保証しない
-    printf 'bop の導入: 公式の Release でない場所（%s）から落とす\n' "$base" >&2
+    printf 'bop install: downloading from a location that is not the official Release (%s)\n' "$base" >&2
   elif [ -n "${BOP_VERSION:-}" ]; then
     case $BOP_VERSION in
-      *[!0-9A-Za-z.-]*) fail "BOP_VERSION の形が不正（例 0.2.0）" ;;
+      *[!0-9A-Za-z.-]*) fail "BOP_VERSION has an invalid format (for example 0.2.0)" ;;
     esac
     base="$RELEASES/download/v${BOP_VERSION}"
   else
     base="$RELEASES/latest/download"
   fi
   dir=$(install_dir) || exit 1
-  [ -d "$dir/bop" ] && fail "${dir}/bop がディレクトリなので置けない"
+  [ -d "$dir/bop" ] && fail "cannot install: ${dir}/bop is a directory"
 
   work=$(mktemp -d)
   staged=
   trap 'rm -rf "$work"; [ -z "$staged" ] || rm -f "$staged"' EXIT
   trap 'exit 1' HUP INT TERM
 
-  download "$base/checksums.txt" "$work/checksums.txt" || fail "checksums.txt を落とせない（${base}）"
-  download "$base/$asset" "$work/$asset" || fail "${asset} を落とせない（${base}）"
+  download "$base/checksums.txt" "$work/checksums.txt" || fail "cannot download checksums.txt (${base})"
+  download "$base/$asset" "$work/$asset" || fail "cannot download ${asset} (${base})"
 
   expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$work/checksums.txt")
-  [ -n "$expected" ] || fail "checksums.txt に ${asset} が無い"
-  [ "$(sha256 "$work/$asset")" = "$expected" ] || fail "${asset} の SHA-256 が checksums.txt と合わない。置かずに止める"
+  [ -n "$expected" ] || fail "checksums.txt has no entry for ${asset}"
+  [ "$(sha256 "$work/$asset")" = "$expected" ] || fail "the SHA-256 of ${asset} does not match checksums.txt; nothing was installed"
 
   # 同じディレクトリに一時の名前で写し、起動できると確かめてから名前を替える。
   # 前の bop を、書きかけのファイルや動かないバイナリ（musl や noexec の環境）で置き換えないため
@@ -113,15 +113,15 @@ main() {
   staged=$(mktemp "$dir/.bop.XXXXXX")
   cat "$work/$asset" >"$staged"
   chmod 755 "$staged"
-  version=$("$staged" --version 2>/dev/null) || fail "${asset} をこの環境で起動できない。前の bop は残した"
+  version=$("$staged" --version 2>/dev/null) || fail "${asset} cannot run in this environment; the previous bop was kept"
   mv -f "$staged" "$dir/bop"
   staged=
-  printf 'bop %s を %s に入れた\n' "$version" "$dir/bop"
+  printf 'installed bop %s at %s\n' "$version" "$dir/bop"
 
   case ":$PATH:" in
     *":$dir:"*) ;;
     *)
-      printf '%s は PATH に無い。シェルの設定（~/.zshrc か ~/.bashrc）に次の1行を足す:\n' "$dir"
+      printf '%s is not in PATH. Add this line to your shell config (~/.zshrc or ~/.bashrc):\n' "$dir"
       # shellcheck disable=SC2016 # 利用者が設定に書く1行なので、$PATH は展開せずに出す
       printf '  export PATH="%s:$PATH"\n' "$dir"
       ;;
