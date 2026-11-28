@@ -1,5 +1,8 @@
 node_modules/
 
+# scripts/build.ts が作る Release の資産
+dist/
+
 # 手元のトークンを書いた環境変数のファイルを、公開リポジトリへ入れない
 .env*
 .envrc

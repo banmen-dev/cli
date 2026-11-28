@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { describe, test } from 'node:test';
+import {
+  checksumsOf,
+  COMPILE_FLAGS,
+  packageRootsOf,
+  releaseVersionOf,
+  TARGETS,
+  thirdPartyNotice,
+} from './release-files.ts';
+
+describe('packageRootsOf', () => {
+  test('pnpm の置き方と scope 付きの名前から、パッケージの根を重ねずに出し、自分のソースは含めない', () => {
+    const roots = packageRootsOf([
+      'bop.ts',
+      'lib/main.ts',
+      'node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js',
+      'node_modules/.pnpm/zod@3.25.76/node_modules/zod/index.js',
+      'node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js',
+      'node_modules/ajv/dist/ajv.js',
+    ]);
+    assert.deepEqual(roots, [
+      'node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2/node_modules/@modelcontextprotocol/sdk',
+      'node_modules/.pnpm/zod@3.25.76/node_modules/zod',
+      'node_modules/ajv',
+    ]);
+  });
+
+  test('入れ子の node_modules は、内側のパッケージを別に数える', () => {
+    assert.deepEqual(packageRootsOf(['node_modules/a/node_modules/b/index.js', 'node_modules/a/index.js']), [
+      'node_modules/a',
+      'node_modules/a/node_modules/b',
+    ]);
+  });
+});
+
+describe('thirdPartyNotice', () => {
+  test('bop、Bun の版と出典、パッケージを名前の順に、ライセンス文ごと並べる', () => {
+    const text = thirdPartyNotice({
+      bopLicense: 'MIT License bop\n',
+      bunVersion: '1.3.11',
+      bunLicense: 'Bun itself is MIT-licensed.\n\n## JavaScriptCore\n\n本文\n',
+      packages: [
+        { name: 'zod', version: '3.25.76', license: 'MIT', text: 'zod の文' },
+        { name: 'ajv', version: '8.17.1', license: 'MIT', text: 'ajv の文' },
+      ],
+    });
+    assert.ok(text.includes('## Bun 1.3.11'));
+    assert.ok(text.includes('https://github.com/oven-sh/bun/blob/bun-v1.3.11/LICENSE.md'));
+    for (const part of ['MIT License bop', 'Bun itself is MIT-licensed.', 'ajv の文', 'zod の文'])
+      assert.ok(text.includes(part));
+    assert.ok(text.indexOf('## ajv@8.17.1（MIT）') < text.indexOf('## zod@3.25.76（MIT）'));
+    assert.ok(text.endsWith('\n'));
+    // 写した文の見出しは各節の下に下げる
+    assert.ok(text.includes('\n#### JavaScriptCore\n'));
+    assert.ok(!/^## JavaScriptCore$/m.test(text));
+  });
+});
+
+describe('checksumsOf', () => {
+  test('sha256sum と同じ形で名前の順に並べる', () => {
+    const b = new TextEncoder().encode('b');
+    const a = new TextEncoder().encode('a');
+    const hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    assert.equal(
+      checksumsOf([
+        { name: 'bop-linux-x64', bytes: b },
+        { name: 'bop-darwin-arm64', bytes: a },
+      ]),
+      `${hex(a)}  bop-darwin-arm64\n${hex(b)}  bop-linux-x64\n`,
+    );
+  });
+});
+
+describe('releaseVersionOf', () => {
+  test('タグが v<version> と同じときだけ版を返す', () => {
+    assert.equal(releaseVersionOf('v0.2.0', '0.2.0'), '0.2.0');
+    assert.equal(releaseVersionOf('v0.2.0-rc.1', '0.2.0-rc.1'), '0.2.0-rc.1');
+    for (const tag of ['0.2.0', 'v0.2.1', 'v0.2.0-rc.1', 'vv0.2.0']) {
+      assert.throws(() => releaseVersionOf(tag, '0.2.0'), /合わない/);
+    }
+  });
+});
+
+describe('作り方の決まり', () => {
+  test('対象は macOS と Linux の x64 と arm64 の4つで、資産名は install.sh の判定と同じ形', () => {
+    assert.deepEqual(
+      TARGETS.map((target) => target.asset),
+      ['bop-darwin-arm64', 'bop-darwin-x64', 'bop-linux-x64', 'bop-linux-arm64'],
+    );
+    const install = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
+    assert.ok(install.includes('asset="bop-${os}-${arch}"'));
+  });
+
+  test('実行した場所の dotenv 形式のファイルと bunfig.toml を読まない指定を付ける', () => {
+    assert.ok(COMPILE_FLAGS.includes('--no-compile-autoload-dotenv'));
+    assert.ok(COMPILE_FLAGS.includes('--no-compile-autoload-bunfig'));
+  });
+
+  test('同梱する Bun のライセンス文は .bun-version の版のものがある', () => {
+    const version = readFileSync(new URL('../.bun-version', import.meta.url), 'utf8').trim();
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    const license = readFileSync(new URL(`../licenses/bun-v${version}.md`, import.meta.url), 'utf8');
+    assert.ok(license.startsWith('Bun itself is MIT-licensed.'));
+  });
+});

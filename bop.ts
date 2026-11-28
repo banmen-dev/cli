@@ -2,7 +2,18 @@
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { fileConfigStore } from './lib/config-file.ts';
-import { main, type CliDeps } from './lib/main.ts';
+import { CliError, main, reportOf, type CliDeps } from './lib/main.ts';
+
+// 単体バイナリの中の Bun は、BUN_CONFIG_VERBOSE_FETCH があると要求のヘッダー（Authorization のトークン）を標準エラーに出す。
+// Bun が起動の時点で読むので、ここで変数を消しても止まらない。付いていたら何も読まず送らずに止める（Node で動かすときも同じにする）
+const verboseFetch = process.env.BUN_CONFIG_VERBOSE_FETCH;
+if (verboseFetch && verboseFetch !== '0' && verboseFetch !== 'false') {
+  const report = reportOf(
+    new CliError('usage', 'BUN_CONFIG_VERBOSE_FETCH を付けたまま動かすとトークンが標準エラーに出る。外してから打つ'),
+  );
+  process.stderr.write(report.text + '\n');
+  process.exit(report.exitCode);
+}
 
 // XDG の仕様: XDG_CONFIG_HOME は絶対パスのときだけ使う。空や相対パスは未設定と同じ
 const xdgConfigHome = process.env.XDG_CONFIG_HOME;

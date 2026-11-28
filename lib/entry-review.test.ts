@@ -6,15 +6,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-
-const ENTRY = fileURLToPath(new URL('../bop.ts', import.meta.url));
+import { bopCommand } from './test-entry.ts';
 
 function bop(argv: string[], env: Record<string, string>, cwd: string): Promise<{ code: number; stderr: string }> {
+  const command = bopCommand(argv);
   return new Promise((resolve) => {
     const child = execFile(
-      process.execPath,
-      [ENTRY, ...argv],
+      command.file,
+      command.args,
       { env: { PATH: process.env.PATH, ...env } as NodeJS.ProcessEnv, cwd },
       (error, _stdout, stderr) => {
         resolve({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stderr });
