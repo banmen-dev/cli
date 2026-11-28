@@ -16,6 +16,8 @@ bop --version
 - `install.sh` は、OS と CPU に合う単体バイナリを [Releases](https://github.com/banmen-dev/cli/releases) から落とし、`checksums.txt` の SHA-256 と合うときだけ `~/.local/bin/bop` に置く。合わないとき、対応しない OS と CPU のときは、何も置かずに 0 以外で終わる。`sudo` は使わない
 - `~/.local/bin` が PATH に無ければ（macOS の既定には無い）、シェルの設定に足す1行を出す
 - 置き場所は `BOP_INSTALL_DIR`、版は `BOP_VERSION`（例 `0.2.0`）で変えられる。`curl … | BOP_VERSION=0.2.0 sh` のように `sh` の側に付ける
+- プレリリース（`v0.2.0-rc.1` など）は `releases/latest` に出ない。入れるときは、その版の `install.sh` を指して打つ: `curl -fsSL https://github.com/banmen-dev/cli/releases/download/v0.2.0-rc.1/install.sh | BOP_VERSION=0.2.0-rc.1 sh`
+- 新しいバイナリがその端末で起動できないとき（musl、`noexec` の置き場所など）は、前の `bop` を残して 0 以外で終わる
 - Linux のバイナリは glibc の上で動く（Alpine などの musl では動かない）
 - Windows は WSL の中で上の1行を打ち、Linux 版を使う
 - バイナリをブラウザで落とすと、macOS の Gatekeeper が止める（公証していないため）。`install.sh` で入れる
@@ -136,6 +138,8 @@ BOP_BIN=dist/bop-darwin-arm64 pnpm test      # 子プロセスで起動するテ
 ```
 
 - Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと `bunfig.toml` を読む。`scripts/release-files.ts` の `COMPILE_FLAGS` でこれを止めており、`lib/entry-runtime.test.ts` がバイナリに対して確かめる
+- Bun は環境変数 `BUN_CONFIG_VERBOSE_FETCH` があると、要求のヘッダー（トークン）を標準エラーに出す。`bop` はこの変数が付いていると（`0` と `false` を除く）、何も送らずに使い方の誤り（2）で終わる。Node で動かすときも同じ
+- 環境変数の `BUN_OPTIONS`（`--preload` など）と `BUN_BE_BUN` も Bun が `bop` より先に読む。`NODE_OPTIONS` と同じく、信頼できない値を付けたまま `bop` を打たない
 - Bun を上げるときは、`.bun-version` と一緒に、その版の `LICENSE.md` を `licenses/bun-v<版>.md` に写す（同梱物のライセンスの表記に入る）
 
 ## ライセンス

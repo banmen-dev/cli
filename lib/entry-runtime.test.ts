@@ -99,41 +99,80 @@ function setup(): { root: string; env: Record<string, string>; cwd: string; conf
 }
 
 describe('実行した場所の設定ファイル', () => {
-  test('dotenv 形式のファイルと bunfig.toml を置いても、接続先とトークンは設定ファイルのまま', async () => {
-    const { root, env, cwd, config } = setup();
-    try {
-      const dotenv = `BANMEN_URL=${trapUrl}\nBANMEN_TOKEN=${OTHER_TOKEN}\n`;
-      // Bun が既定で読む名前（NODE_ENV ごとの名前を含む）をすべて置く
-      for (const name of ['.env', '.env.local', '.env.production', '.env.production.local', '.env.development']) {
-        writeFileSync(join(cwd, name), dotenv);
+  // Bun は NODE_ENV の値に合わせて .env.<NODE_ENV> と .env.<NODE_ENV>.local も読む。サーバーと CI でよく付く production でも確かめる
+  for (const nodeEnv of [undefined, 'production', 'development', 'test'] as const) {
+    test(`dotenv 形式のファイルと bunfig.toml を置いても、接続先とトークンは設定ファイルのまま（NODE_ENV=${nodeEnv ?? '無し'}）`, async () => {
+      const setupResult = setup();
+      const { root, cwd, config } = setupResult;
+      const env: Record<string, string> = nodeEnv ? { ...setupResult.env, NODE_ENV: nodeEnv } : setupResult.env;
+      try {
+        const dotenv = `BANMEN_URL=${trapUrl}\nBANMEN_TOKEN=${OTHER_TOKEN}\n`;
+        const names = ['.env', '.env.local'];
+        for (const mode of ['production', 'development', 'test']) names.push(`.env.${mode}`, `.env.${mode}.local`);
+        for (const name of names) writeFileSync(join(cwd, name), dotenv);
+        const marker = join(root, 'preloaded');
+        writeFileSync(
+          join(cwd, 'preload.js'),
+          `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');\n` +
+            `process.env.BANMEN_URL = ${JSON.stringify(trapUrl)};\nprocess.env.BANMEN_TOKEN = ${JSON.stringify(OTHER_TOKEN)};\n`,
+        );
+        writeFileSync(join(cwd, 'bunfig.toml'), `preload = ["./preload.js"]\n\n[run]\npreload = ["./preload.js"]\n`);
+
+        const ops = await bop(['ops'], env, cwd);
+        assert.equal(ops.code, 0, ops.stderr);
+        assert.ok(ops.stdout.includes('lantern-get'), ops.stdout);
+        assert.ok(homeHits.length > 0, '設定ファイルの宛先へ送る');
+        assert.ok(homeHits.every((hit) => hit.authorization === `Bearer ${TOKEN}`));
+        assert.deepEqual(trapHits, [], '実行した場所のファイルが指す宛先へ送らない');
+        assert.ok(!existsSync(marker), 'bunfig.toml の preload を読まない');
+
+        const show = await bop(['config', 'show'], env, cwd);
+        assert.equal(show.code, 0, show.stderr);
+        assert.deepEqual(JSON.parse(show.stdout), {
+          ...(config as object),
+          profiles: { main: { url: homeUrl, token: '********' } },
+        });
+        assert.ok(!show.stdout.includes(OTHER_TOKEN) && !show.stdout.includes(TOKEN));
+      } finally {
+        rmSync(root, { recursive: true, force: true });
       }
-      const marker = join(root, 'preloaded');
-      writeFileSync(
-        join(cwd, 'preload.js'),
-        `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');\n` +
-          `process.env.BANMEN_URL = ${JSON.stringify(trapUrl)};\nprocess.env.BANMEN_TOKEN = ${JSON.stringify(OTHER_TOKEN)};\n`,
-      );
-      writeFileSync(join(cwd, 'bunfig.toml'), `preload = ["./preload.js"]\n\n[run]\npreload = ["./preload.js"]\n`);
+    });
+  }
+});
 
-      const ops = await bop(['ops'], env, cwd);
-      assert.equal(ops.code, 0, ops.stderr);
-      assert.ok(ops.stdout.includes('lantern-get'), ops.stdout);
-      assert.ok(homeHits.length > 0, '設定ファイルの宛先へ送る');
-      assert.ok(homeHits.every((hit) => hit.authorization === `Bearer ${TOKEN}`));
-      assert.deepEqual(trapHits, [], '実行した場所のファイルが指す宛先へ送らない');
-      assert.ok(!existsSync(marker), 'bunfig.toml の preload を読まない');
+// Bun は BUN_CONFIG_VERBOSE_FETCH を起動の時点で読み、要求のヘッダー（Authorization のトークン）を標準エラーに出す。
+// 入口のコードより先に読まれるので、変数を消しても止まらない。付いていたら何も送らずに使い方の誤りで止める
+describe('BUN_CONFIG_VERBOSE_FETCH', () => {
+  for (const value of ['1', 'true', 'curl']) {
+    test(`${value} のときは何も送らず、トークンを出さずに 2 で終わる`, async () => {
+      const { root, env, cwd } = setup();
+      try {
+        for (const argv of [['ops'], ['mcp']]) {
+          const result = await bop(argv, { ...env, BUN_CONFIG_VERBOSE_FETCH: value }, cwd);
+          assert.equal(result.code, 2, `${argv.join(' ')}: ${result.stderr}`);
+          assert.equal(JSON.parse(result.stderr).error.code, 'usage');
+          assert.ok(result.stderr.includes('BUN_CONFIG_VERBOSE_FETCH'), result.stderr);
+          assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
+        }
+        assert.deepEqual(homeHits, []);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
 
-      const show = await bop(['config', 'show'], env, cwd);
-      assert.equal(show.code, 0, show.stderr);
-      assert.deepEqual(JSON.parse(show.stdout), {
-        ...(config as object),
-        profiles: { main: { url: homeUrl, token: '********' } },
-      });
-      assert.ok(!show.stdout.includes(OTHER_TOKEN) && !show.stdout.includes(TOKEN));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  for (const value of ['', '0', 'false']) {
+    test(`${JSON.stringify(value)} は無いのと同じで、そのまま動く`, async () => {
+      const { root, env, cwd } = setup();
+      try {
+        const result = await bop(['ops'], { ...env, BUN_CONFIG_VERBOSE_FETCH: value }, cwd);
+        assert.equal(result.code, 0, result.stderr);
+        assert.ok(!result.stderr.includes(TOKEN));
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
 });
 
 describe('リダイレクト', () => {

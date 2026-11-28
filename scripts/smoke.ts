@@ -54,6 +54,8 @@ function run(args: string[], input = ''): Promise<{ code: number | null; stdout:
       reject(new Error(`${args.join(' ')} が終わらない`));
     }, 60_000);
     child.on('error', reject);
+    // 入力を読まずに終わる子（--version、ops）では、書き込みが EPIPE になりうる。結果は終了コードと出力で見る
+    child.stdin.on('error', () => {});
     child.on('close', (code) => {
       clearTimeout(timer);
       resolve({ code, stdout, stderr });

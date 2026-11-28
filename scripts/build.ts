@@ -41,12 +41,12 @@ function bundledPackages(): BundledPackage[] {
       const pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) as {
         name: string;
         version: string;
-        license?: string;
+        license?: unknown;
       };
       const files = readdirSync(join(root, dir));
       const licenseFile = LICENSE_NAMES.find((name) => files.includes(name));
-      // ライセンス文の無いパッケージを黙って配らない
-      if (!licenseFile || !pkg.license) throw new Error(`${pkg.name} のライセンス文が見つからない`);
+      // ライセンス文の無いパッケージと、license が SPDX の文字列でない古い形のパッケージを黙って配らない
+      if (!licenseFile || typeof pkg.license !== 'string') throw new Error(`${pkg.name} のライセンスを読めない`);
       return {
         name: pkg.name,
         version: pkg.version,

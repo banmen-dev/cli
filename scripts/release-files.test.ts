@@ -91,7 +91,7 @@ describe('作り方の決まり', () => {
       ['bop-darwin-arm64', 'bop-darwin-x64', 'bop-linux-x64', 'bop-linux-arm64'],
     );
     const install = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
-    assert.ok(install.includes('asset="bop-$os-$arch"'));
+    assert.ok(install.includes('asset="bop-${os}-${arch}"'));
   });
 
   test('実行した場所の dotenv 形式のファイルと bunfig.toml を読まない指定を付ける', () => {

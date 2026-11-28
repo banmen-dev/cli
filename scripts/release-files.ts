@@ -43,7 +43,8 @@ export function thirdPartyNotice(input: {
   bunLicense: string;
   packages: readonly BundledPackage[];
 }): string {
-  const packages = [...input.packages].sort((a, b) => a.name.localeCompare(b.name));
+  // localeCompare は実行環境の言語で順が変わるので、符号の順で並べる
+  const packages = [...input.packages].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const sections = [
     '# bop に同梱したソフトウェアのライセンス',
     'bop の単体バイナリは、Bun の実行環境と、次の npm のパッケージを1つのファイルに含む。',
