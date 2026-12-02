@@ -550,10 +550,10 @@ describe('bop ops', () => {
 });
 
 describe('コマンドの名前', () => {
-  test('無いコマンドは使い方の誤りで、一覧に mcp を含める（mcp は入口の bop.ts が処理する）', async () => {
+  test('無いコマンドは使い方の誤りで、一覧に mcp と licenses を含める（mcp は入口の bop.ts が処理する）', async () => {
     const result = await bop(['nope']);
     usageError(result);
-    assert.match(JSON.parse(result.stderr).error.message, /ops, call, config, mcp, --version, -v/);
+    assert.match(JSON.parse(result.stderr).error.message, /ops, call, config, mcp, licenses, --version, -v/);
   });
 });
 

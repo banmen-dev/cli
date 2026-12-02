@@ -24,6 +24,18 @@ const configHome = xdgConfigHome && isAbsolute(xdgConfigHome) ? xdgConfigHome : 
 // 置き場所はコマンド名（bop）ではなくサービスの名前（banmen）にする。設定はサービスに結びつく
 const config = fileConfigStore(`${configHome}/banmen/config.json`);
 const argv = process.argv.slice(2);
+
+// scripts/build.ts がコンパイルの前に置く notice.generated.md を、text の import でバイナリに埋め込む。
+// Node はこの import を読めず、ファイルも git に無いので、ソースから動かしたときは undefined になる。
+// bop licenses のときだけ読む（ほかのコマンドの起動を遅くしない）
+async function embeddedNotice(): Promise<string | undefined> {
+  try {
+    return (await import('./notice.generated.md', { with: { type: 'text' } })).default;
+  } catch {
+    return undefined;
+  }
+}
+
 const deps: CliDeps = {
   fetch,
   env: process.env,
@@ -36,6 +48,7 @@ const deps: CliDeps = {
     return new TextDecoder().decode(Buffer.concat(chunks));
   },
   config,
+  notice: embeddedNotice,
 };
 if (argv[0] === 'mcp') {
   // SDK は bop mcp のときだけ読む（ほかのコマンドの起動を遅くしない）

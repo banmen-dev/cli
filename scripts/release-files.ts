@@ -37,8 +37,29 @@ function embedded(text: string): string {
   return text.trim().replace(/^(#{1,4}) /gm, '$1## ');
 }
 
+// Bun が静的に結合する LGPL-2 の JavaScriptCore（と WebKit）を、利用者が差し替えて bop を作り直せるようにする案内。
+// WebKit は版を書かず Bun のソースの指定を指す（Bun を上げても古くならない）
+function relinkGuide(bopVersion: string, bunVersion: string): string {
+  return [
+    '## JavaScriptCore と WebKit を差し替えて作り直す',
+    'Bun は LGPL-2 の JavaScriptCore（と WebKit）を静的に結合している。bop の単体バイナリは、差し替えた Bun で、bop のソースから作り直せる。',
+    [
+      `- bop のソース: https://github.com/banmen-dev/cli/tree/v${bopVersion}`,
+      `- Bun のソース: https://github.com/oven-sh/bun/tree/bun-v${bunVersion}`,
+      '- WebKit（JavaScriptCore）のソース: https://github.com/oven-sh/WebKit。使うコミットは、Bun のソースの `cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`。WebKit を変えたときは、この指定も差し替える',
+      '- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Release build」と「Building WebKit locally」。WebKit を手元のソースに差し替えたリリースビルドは `bun run build:release:local`',
+    ].join('\n'),
+    [
+      `1. 上のソースで、debug ではなくリリースビルドの Bun を作り（debug ビルドの \`bun --version\` は \`_debug\` が付き、手順 2 の版の検査を通らない）、\`bun --version\` が \`.bun-version\`（${bunVersion}）と同じ版を返す \`bun\` を PATH の先頭に置く`,
+      '2. bop のソースの根で `pnpm install --frozen-lockfile` を走らせてから、`node scripts/build.ts --host` を走らせる。`dist/bop` に、PATH の `bun` を含む単体バイナリができる',
+    ].join('\n'),
+    `\`scripts/build.ts\` は \`bun build bop.ts ${COMPILE_FLAGS.join(' ')} --outfile=dist/bop\` を走らせる（\`--target\` を付けないので、実行した \`bun\` がそのままバイナリに入る）。この \`bun build\` だけを直に打たない。表記の埋め込みはこのスクリプトが先に済ませるので、直に打つと \`bop licenses\` が使えないバイナリができる。`,
+  ].join('\n\n');
+}
+
 export function thirdPartyNotice(input: {
   bopLicense: string;
+  bopVersion: string;
   bunVersion: string;
   bunLicense: string;
   packages: readonly BundledPackage[];
@@ -47,7 +68,8 @@ export function thirdPartyNotice(input: {
   const packages = [...input.packages].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const sections = [
     '# bop に同梱したソフトウェアのライセンス',
-    'bop の単体バイナリは、Bun の実行環境と、次の npm のパッケージを1つのファイルに含む。',
+    'bop の単体バイナリは、Bun の実行環境と、このファイルに載せた npm のパッケージを1つのファイルに含む。このファイルは `bop licenses` でも読める。',
+    relinkGuide(input.bopVersion, input.bunVersion),
     '## bop',
     embedded(input.bopLicense),
     `## Bun ${input.bunVersion}`,

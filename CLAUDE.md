@@ -7,11 +7,11 @@ Banmen を API トークンで操作する CLI（`bop`）と MCP のサーバー
 Node は `.node-version`、pnpm は `package.json` の `packageManager` の版を使う。TypeScript はビルドせず Node で直に実行する。
 
 - 依存の導入: `pnpm install`
-- テスト: `pnpm test`（`node --test lib/*.test.ts scripts/*.test.ts`）。`BOP_BIN=<バイナリ>` を付けると、子プロセスで起動するテストがバイナリを起動する
+- テスト: `pnpm test`（`node --test lib/*.test.ts scripts/*.test.ts`）。`BOP_BIN=<バイナリ>` を付けると、子プロセスで起動するテストがバイナリを起動する（`bop licenses` のテストは、バイナリと同じ場所の `THIRD_PARTY_LICENSES.md` と出力を比べる）
 - 型の検査: `pnpm check`
 - lint と整形: `pnpm lint`、`pnpm format:check`、直すときは `pnpm format`
 - 手元で動かす: `pnpm -s bop <コマンド>` か `node bop.ts <コマンド>`
-- 単体バイナリ: `pnpm build`（Bun は `.bun-version` の版。`dist/` に Release の7つの資産を作る）
+- 単体バイナリ: `pnpm build`（Bun は `.bun-version` の版。`dist/` に Release の7つの資産を作る。`--host` は PATH の `bun` を含む `dist/bop` だけを作る。作り直しの手順は README の「ライセンス」）
 
 ## リリース
 

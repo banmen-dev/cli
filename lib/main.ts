@@ -18,6 +18,9 @@ export type CliDeps = {
   stderr(text: string): void;
   readStdin(): Promise<string>;
   config: ConfigStore;
+  // bop licenses が出す同梱物のライセンスの表記。単体バイナリだけが持ち、無いときは undefined を返す。
+  // Banmen のサーバーのテストが組む deps には無くてよい
+  notice?: () => Promise<string | undefined>;
 };
 
 // 終了コード: API のエラーと応答の誤りは 1、使い方の誤りは 2、fetch が投げたときは 3
@@ -29,10 +32,11 @@ export async function main(argv: string[], deps: CliDeps): Promise<number> {
       deps.stdout(VERSION + '\n');
       return 0;
     }
+    if (command === 'licenses') return await licensesCommand(argv.slice(1), deps);
     if (command === 'config') return await configCommand(argv.slice(1), deps);
     if (command === 'ops') return await opsCommand(argv.slice(1), deps);
     if (command === 'call') return await callCommand(argv.slice(1), deps);
-    throw usage('the command must be one of ops, call, config, mcp, --version, -v');
+    throw usage('the command must be one of ops, call, config, mcp, licenses, --version, -v');
   } catch (error) {
     const report = reportOf(error);
     deps.stderr(report.text + '\n');
@@ -272,6 +276,17 @@ export async function catalogFor(deps: CliDeps, connection: Connection): Promise
   const body = await jsonOf(response);
   if (!isCatalog(body)) throw new CliError('invalid_response', 'the operation list response has an invalid shape');
   return body.operations.filter((item) => SCOPES.includes(item.scope as string)) as CatalogOperation[];
+}
+
+// 設定もトークンも読まず、何も送らない（--version と同じ）
+async function licensesCommand(args: string[], deps: CliDeps): Promise<number> {
+  if (args.length > 0) throw usage('unexpected extra arguments for licenses');
+  const notice = await deps.notice?.();
+  // 空の表記も未埋め込みとして断る（ビルドが中断して空のファイルが残った場合に、何も出さず 0 で終わらないため）
+  if (!notice)
+    throw usage('this build has no embedded license notice; build the standalone binary with node scripts/build.ts');
+  deps.stdout(notice);
+  return 0;
 }
 
 async function opsCommand(args: string[], deps: CliDeps): Promise<number> {

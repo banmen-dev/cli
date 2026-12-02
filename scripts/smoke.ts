@@ -1,4 +1,4 @@
-// 渡したコマンドを bop として、--version、ops、mcp の tools/list を手元の小さなサーバーに対して確かめる。
+// 渡したコマンドを bop として、--version、licenses、ops、mcp の tools/list を手元の小さなサーバーに対して確かめる。
 // リリースのワークフローが、Node の無いコンテナの中のバイナリを確かめるのに使う。BANMEN_URL と BANMEN_TOKEN は環境変数で子に渡す。
 // 使い方: node scripts/smoke.ts -- <コマンド> [引数...]（例 -- docker run --rm -i --network host -e BANMEN_URL -e BANMEN_TOKEN <イメージ> /bop）
 import assert from 'node:assert/strict';
@@ -69,6 +69,13 @@ try {
   assert.equal(version.code, 0, version.stderr);
   assert.equal(version.stdout, `${pkg.version}\n`);
 
+  const licenses = await run(['licenses']);
+  assert.equal(licenses.code, 0, licenses.stderr);
+  // 途中で切れた表記や、差し替えの案内が欠けた表記を通さない
+  for (const part of ['LGPL-2 licensed', '## JavaScriptCore と WebKit を差し替えて作り直す'])
+    assert.ok(licenses.stdout.includes(part), part);
+  assert.ok(licenses.stdout.endsWith('\n'));
+
   const ops = await run(['ops']);
   assert.equal(ops.code, 0, ops.stderr);
   assert.ok(ops.stdout.includes('lantern-get'), ops.stdout);
@@ -94,8 +101,9 @@ try {
     list?.result?.tools.map((tool) => tool.name),
     ['lantern-get'],
   );
-  for (const result of [version, ops, mcp]) assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
-  process.stdout.write(`smoke: ${pkg.version} の --version、ops、mcp の tools/list を確かめた\n`);
+  for (const result of [version, licenses, ops, mcp])
+    assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
+  process.stdout.write(`smoke: ${pkg.version} の --version、licenses、ops、mcp の tools/list を確かめた\n`);
 } finally {
   server.close();
 }

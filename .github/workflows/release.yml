@@ -47,6 +47,12 @@ jobs:
           node scripts/check-tag.ts "$GITHUB_REF_NAME"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "タグ $GITHUB_REF_NAME は main から辿れない" >&2; exit 1; }
 
+      # 差し替えた Bun で作り直す手順（表記と README に書いた --host）が動くことを確かめる。dist/ は次の build が作り直す
+      - name: --host で作ったバイナリの licenses が、表記と一致することを確かめる
+        run: |
+          node scripts/build.ts --host
+          ./dist/bop licenses | cmp - dist/THIRD_PARTY_LICENSES.md
+
       # 4つの対象は、このランナーから bun build --compile の対象を替えて作る
       - run: node scripts/build.ts
 
@@ -109,12 +115,12 @@ jobs:
         env:
           BOP_BIN: dist/${{ matrix.asset }}
 
-      - name: Node の無い PATH で --version、ops、mcp を確かめる
+      - name: Node の無い PATH で --version、licenses、ops、mcp を確かめる
         run: |
           env PATH=/usr/bin:/bin sh -c '! command -v node'
           node scripts/smoke.ts -- env PATH=/usr/bin:/bin "$PWD/dist/$ASSET"
 
-      - name: Node の無いコンテナで --version、ops、mcp を確かめる
+      - name: Node の無いコンテナで --version、licenses、ops、mcp を確かめる
         if: runner.os == 'Linux'
         run: |
           docker run --rm "$IMAGE" sh -c '! command -v node'
