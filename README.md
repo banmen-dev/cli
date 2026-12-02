@@ -14,6 +14,7 @@ bop --version
 ```
 
 - 版は `bop --version` か `bop -v` で1行出す。どちらもトークンと設定を読まず、何も送らない
+- 同梱したソフトウェア（Bun と npm のパッケージ）のライセンスの表記は `bop licenses` で出す（下の「ライセンス」）。トークンと設定を読まず、何も送らない
 - `install.sh` は、OS と CPU に合う単体バイナリを [Releases](https://github.com/banmen-dev/cli/releases) から落とし、`checksums.txt` の SHA-256 と合うときだけ `~/.local/bin/bop` に置く。合わないとき、対応しない OS と CPU のときは、何も置かずに 0 以外で終わる。`sudo` は使わない
 - `~/.local/bin` が PATH に無ければ（macOS の既定には無い）、シェルの設定に足す1行を出す
 - 置き場所は `BOP_INSTALL_DIR`、版は `BOP_VERSION`（例 `0.2.0`）で変えられる。`curl … | BOP_VERSION=0.2.0 sh` のように `sh` の側に付ける
@@ -112,6 +113,14 @@ claude mcp add banmen-write -- bop mcp --profile <書き込みの接続先> --al
 - 環境変数: `BANMEN_URL` と `BANMEN_TOKEN` の組は `--profile` を明示しても設定に勝つ。Claude Code は起動したシェルの環境変数を道具のサーバーに引き継ぐので、読み取りだけで使うなら、書き込みのトークンの組を `export` したまま Claude Code を起動しない。`BANMEN_TOKEN` だけが残っていて、`--profile` の接続先が `url` か `token` を持つと、`bop mcp` は起動の誤りで終わる
 - 標準出力は MCP のプロトコル専用。接続先の誤りは標準エラーに JSON を出して終了コード 2 で終わる
 
+### licenses
+
+```bash
+bop licenses
+```
+
+同梱したソフトウェア（bop、Bun、npm のパッケージ）のライセンスの表記を、Release の `THIRD_PARTY_LICENSES.md` と同じ中身で標準出力に出す。Bun の LGPL-2 の節と、JavaScriptCore と WebKit を差し替えて作り直す手順も入っている（下の「ライセンス」）。トークンと設定を読まず、何も送らない。余分な引数と、単体バイナリでない実行（Node でソースから動かしたとき）は使い方の誤り（2）。
+
 ## 開発
 
 ```bash
@@ -143,8 +152,27 @@ BOP_BIN=dist/bop-darwin-arm64 pnpm test      # 子プロセスで起動するテ
 - Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと `bunfig.toml` を読む。`scripts/release-files.ts` の `COMPILE_FLAGS` でこれを止めており、`lib/entry-runtime.test.ts` がバイナリに対して確かめる
 - Bun は環境変数 `BUN_CONFIG_VERBOSE_FETCH` があると、要求のヘッダー（トークン）を標準エラーに出す。`bop` はこの変数が付いていると（`0` と `false` を除く）、何も送らずに使い方の誤り（2）で終わる。Node で動かすときも同じ
 - 環境変数の `BUN_OPTIONS`（`--preload` など）と `BUN_BE_BUN` も Bun が `bop` より先に読む。`NODE_OPTIONS` と同じく、信頼できない値を付けたまま `bop` を打たない
-- Bun を上げるときは、`.bun-version` と一緒に、その版の `LICENSE.md` を `licenses/bun-v<版>.md` に写す（同梱物のライセンスの表記に入る）
+- Bun を上げるときは、`.bun-version` と一緒に、その版の `LICENSE.md` を `licenses/bun-v<版>.md` に写す。`scripts/build.ts` が、この文と同梱した npm のパッケージのライセンス文から表記を作り、Release の `THIRD_PARTY_LICENSES.md` と、バイナリに埋め込む `bop licenses` の出力の両方に同じ中身を使うので、ほかに更新するものは無い（Bun のソースと WebKit の入手先は版から組むので、表記の本文は手で直さない）
+- 表記は、`scripts/build.ts` がコンパイルの間だけ `notice.generated.md`（git に入れない）に置き、`bop.ts` が text の import でバイナリに埋め込む。Node でソースから動かすと、この import は読めず、`bop licenses` は使い方の誤り（2）になる
 
 ## ライセンス
 
-MIT。単体バイナリは Bun と npm のパッケージを含み、それぞれのライセンスの表記を Release の `THIRD_PARTY_LICENSES.md` に置く。
+MIT。単体バイナリは Bun と npm のパッケージを含み、それぞれのライセンスの表記を Release の `THIRD_PARTY_LICENSES.md` に置く。同じ表記は、バイナリの中から `bop licenses` で標準出力に出せる（トークンと設定を読まず、何も送らない。単体バイナリだけの機能で、Node でソースから動かすと使い方の誤り（2））。
+
+### JavaScriptCore と WebKit を差し替えて作り直す
+
+Bun は LGPL-2 の JavaScriptCore（と WebKit）を静的に結合している。単体バイナリは、差し替えた Bun で、`bop` のソースから作り直せる。
+
+- bop のソース: `https://github.com/banmen-dev/cli/tree/v<版>`（使っている版は `bop --version`）
+- Bun のソース: `https://github.com/oven-sh/bun/tree/bun-v<Bun の版>`（Bun の版は `.bun-version`）
+- WebKit（JavaScriptCore）のソース: <https://github.com/oven-sh/WebKit>。使うコミットは、Bun のソースの `cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`。WebKit を変えたときは、この指定も差し替える
+- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Building WebKit locally」
+
+```bash
+# 差し替えた Bun を PATH の先頭に置く（`bun --version` が `.bun-version` と同じ版を返すこと）
+pnpm install --frozen-lockfile
+node scripts/build.ts --host    # dist/bop に、PATH の bun を含む単体バイナリを作る
+```
+
+- `--host` は `bun build bop.ts <COMPILE_FLAGS> --outfile=dist/bop` を走らせる。`COMPILE_FLAGS` は `scripts/release-files.ts` の定義で、実行した場所の dotenv 形式のファイルと `bunfig.toml` などを読まない指定。`--target` を付けないので、実行した `bun` がそのままバイナリに入る
+- `dist/` には、表記の `THIRD_PARTY_LICENSES.md` も置く。同じ手順を、表記の中にも書いている（`bop licenses`）

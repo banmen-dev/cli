@@ -40,6 +40,7 @@ describe('thirdPartyNotice', () => {
   test('bop、Bun の版と出典、パッケージを名前の順に、ライセンス文ごと並べる', () => {
     const text = thirdPartyNotice({
       bopLicense: 'MIT License bop\n',
+      bopVersion: '0.2.1',
       bunVersion: '1.3.11',
       bunLicense: 'Bun itself is MIT-licensed.\n\n## JavaScriptCore\n\n本文\n',
       packages: [
@@ -56,6 +57,29 @@ describe('thirdPartyNotice', () => {
     // 写した文の見出しは各節の下に下げる
     assert.ok(text.includes('\n#### JavaScriptCore\n'));
     assert.ok(!/^## JavaScriptCore$/m.test(text));
+  });
+
+  test('LGPL の部分を差し替えて作り直す案内に、bop と Bun のソースの版つきの入手先、WebKit の指定の場所、手順、コンパイルのフラグを書く', () => {
+    const text = thirdPartyNotice({
+      bopLicense: 'MIT License bop\n',
+      bopVersion: '0.2.1',
+      bunVersion: '1.3.11',
+      bunLicense: 'Bun itself is MIT-licensed.\n',
+      packages: [],
+    });
+    assert.ok(text.includes('## JavaScriptCore と WebKit を差し替えて作り直す'));
+    for (const part of [
+      'https://github.com/banmen-dev/cli/tree/v0.2.1',
+      'https://github.com/oven-sh/bun/tree/bun-v1.3.11',
+      'https://github.com/oven-sh/WebKit',
+      '`cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`',
+      '`.bun-version`（1.3.11）',
+      'node scripts/build.ts --host',
+      COMPILE_FLAGS.join(' '),
+    ])
+      assert.ok(text.includes(part), part);
+    // 案内は Bun の LICENSE.md より前に置き、利用者が先に読める
+    assert.ok(text.indexOf('## JavaScriptCore と WebKit を差し替えて作り直す') < text.indexOf('## bop\n'));
   });
 });
 

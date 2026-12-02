@@ -109,12 +109,12 @@ jobs:
         env:
           BOP_BIN: dist/${{ matrix.asset }}
 
-      - name: Node の無い PATH で --version、ops、mcp を確かめる
+      - name: Node の無い PATH で --version、licenses、ops、mcp を確かめる
         run: |
           env PATH=/usr/bin:/bin sh -c '! command -v node'
           node scripts/smoke.ts -- env PATH=/usr/bin:/bin "$PWD/dist/$ASSET"
 
-      - name: Node の無いコンテナで --version、ops、mcp を確かめる
+      - name: Node の無いコンテナで --version、licenses、ops、mcp を確かめる
         if: runner.os == 'Linux'
         run: |
           docker run --rm "$IMAGE" sh -c '! command -v node'

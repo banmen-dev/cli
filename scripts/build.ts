@@ -1,5 +1,7 @@
 // Release に置く7つのファイル（4つの対象のバイナリ、install.sh、同梱物のライセンスの表記、checksums.txt）を dist/ に作る。
-// 使い方: node scripts/build.ts [--only <資産名>]（--only は手元で1つだけ作って試すとき。checksums.txt はそのファイルだけになる）
+// 使い方: node scripts/build.ts [--only <資産名> | --host]
+// --only は手元で1つだけ作って試すとき（checksums.txt はそのファイルだけになる）。
+// --host は PATH の bun をそのまま含む dist/bop と表記だけを作る。差し替えた Bun で作り直すとき（THIRD_PARTY_LICENSES.md の手順）
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +19,8 @@ import {
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(root, 'dist');
 const NOTICE = 'THIRD_PARTY_LICENSES.md';
+// bop licenses が出す表記。コンパイルの間だけ置き、bop.ts が text の import で読んでバイナリに埋め込む
+const EMBEDDED_NOTICE = join(root, 'notice.generated.md');
 const LICENSE_NAMES = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license', 'license.md'];
 
 function bun(args: string[]): string {
@@ -59,38 +63,63 @@ function bundledPackages(): BundledPackage[] {
   }
 }
 
-function parseOnly(argv: string[]): string | undefined {
-  if (argv.length === 0) return undefined;
+type Mode = { kind: 'all' } | { kind: 'only'; asset: string } | { kind: 'host' };
+
+function parseMode(argv: string[]): Mode {
+  if (argv.length === 0) return { kind: 'all' };
+  if (argv.length === 1 && argv[0] === '--host') return { kind: 'host' };
   const asset = argv[1];
   if (argv[0] !== '--only' || argv.length !== 2 || !TARGETS.some((target) => target.asset === asset)) {
-    throw new Error(`使い方: node scripts/build.ts [--only <${TARGETS.map((target) => target.asset).join(' | ')}>]`);
+    throw new Error(
+      `使い方: node scripts/build.ts [--only <${TARGETS.map((target) => target.asset).join(' | ')}> | --host]`,
+    );
   }
-  return asset;
+  return { kind: 'only', asset: asset! };
 }
 
-const only = parseOnly(process.argv.slice(2));
+// 表記を作って dist/ に置き、同じ中身をバイナリに埋め込んで、mode に合うバイナリを作る
+function buildBinaries(mode: Mode, version: string): void {
+  try {
+    // 表記に載せるパッケージは bop.ts のバンドルから読むので、埋め込む先を先に空で置き、表記ができたら中身を書く
+    writeFileSync(EMBEDDED_NOTICE, '');
+    const notice = thirdPartyNotice({
+      bopLicense: readFileSync(join(root, 'LICENSE'), 'utf8'),
+      bopVersion: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
+      bunVersion: version,
+      bunLicense: readFileSync(join(root, 'licenses', `bun-v${version}.md`), 'utf8'),
+      packages: bundledPackages(),
+    });
+    writeFileSync(EMBEDDED_NOTICE, notice);
+    writeFileSync(join(dist, NOTICE), notice);
+
+    if (mode.kind === 'host') {
+      // --target を付けないと、実行した bun の実行ファイルがそのままバイナリに入る
+      bun(['build', 'bop.ts', ...COMPILE_FLAGS, `--outfile=${join(dist, 'bop')}`]);
+      return;
+    }
+    for (const { asset, target } of TARGETS) {
+      if (mode.kind === 'only' && asset !== mode.asset) continue;
+      bun(['build', 'bop.ts', ...COMPILE_FLAGS, `--target=${target}`, `--outfile=${join(dist, asset)}`]);
+    }
+  } finally {
+    rmSync(EMBEDDED_NOTICE, { force: true });
+  }
+}
+
+const mode = parseMode(process.argv.slice(2));
 const version = bunVersion();
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist);
+buildBinaries(mode, version);
 
-for (const { asset, target } of TARGETS) {
-  if (only && asset !== only) continue;
-  bun(['build', 'bop.ts', ...COMPILE_FLAGS, `--target=${target}`, `--outfile=${join(dist, asset)}`]);
+if (mode.kind === 'host') {
+  process.stdout.write(['bop', NOTICE].join('\n') + '\n');
+} else {
+  copyFileSync(join(root, 'install.sh'), join(dist, 'install.sh'));
+  const names = readdirSync(dist).sort();
+  writeFileSync(
+    join(dist, 'checksums.txt'),
+    checksumsOf(names.map((name) => ({ name, bytes: readFileSync(join(dist, name)) }))),
+  );
+  process.stdout.write([...names, 'checksums.txt'].join('\n') + '\n');
 }
-copyFileSync(join(root, 'install.sh'), join(dist, 'install.sh'));
-writeFileSync(
-  join(dist, NOTICE),
-  thirdPartyNotice({
-    bopLicense: readFileSync(join(root, 'LICENSE'), 'utf8'),
-    bunVersion: version,
-    bunLicense: readFileSync(join(root, 'licenses', `bun-v${version}.md`), 'utf8'),
-    packages: bundledPackages(),
-  }),
-);
-
-const names = readdirSync(dist).sort();
-writeFileSync(
-  join(dist, 'checksums.txt'),
-  checksumsOf(names.map((name) => ({ name, bytes: readFileSync(join(dist, name)) }))),
-);
-process.stdout.write([...names, 'checksums.txt'].join('\n') + '\n');

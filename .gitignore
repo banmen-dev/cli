@@ -2,6 +2,8 @@ node_modules/
 
 # scripts/build.ts が作る Release の資産
 dist/
+# bop licenses の表記。scripts/build.ts がコンパイルの間だけ置く
+notice.generated.md
 
 # 手元のトークンを書いた環境変数のファイルを、公開リポジトリへ入れない
 .env*
