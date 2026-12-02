@@ -71,7 +71,10 @@ try {
 
   const licenses = await run(['licenses']);
   assert.equal(licenses.code, 0, licenses.stderr);
-  assert.ok(licenses.stdout.includes('LGPL-2 licensed'), licenses.stdout.slice(0, 200));
+  // 途中で切れた表記や、差し替えの案内が欠けた表記を通さない
+  for (const part of ['LGPL-2 licensed', '## JavaScriptCore と WebKit を差し替えて作り直す'])
+    assert.ok(licenses.stdout.includes(part), part);
+  assert.ok(licenses.stdout.endsWith('\n'));
 
   const ops = await run(['ops']);
   assert.equal(ops.code, 0, ops.stderr);

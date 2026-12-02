@@ -79,6 +79,8 @@ function parseMode(argv: string[]): Mode {
 
 // 表記を作って dist/ に置き、同じ中身をバイナリに埋め込んで、mode に合うバイナリを作る
 function buildBinaries(mode: Mode, version: string): void {
+  // シグナルで終わると finally が走らず、notice.generated.md が残りうる。同期の処理の間はハンドラも動かないので、
+  // 残った空のファイルは bop licenses が断り（lib/main.ts）、build.ts の次の実行が上書きする
   try {
     // 表記に載せるパッケージは bop.ts のバンドルから読むので、埋め込む先を先に空で置き、表記ができたら中身を書く
     writeFileSync(EMBEDDED_NOTICE, '');

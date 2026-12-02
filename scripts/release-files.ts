@@ -47,13 +47,13 @@ function relinkGuide(bopVersion: string, bunVersion: string): string {
       `- bop のソース: https://github.com/banmen-dev/cli/tree/v${bopVersion}`,
       `- Bun のソース: https://github.com/oven-sh/bun/tree/bun-v${bunVersion}`,
       '- WebKit（JavaScriptCore）のソース: https://github.com/oven-sh/WebKit。使うコミットは、Bun のソースの `cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`。WebKit を変えたときは、この指定も差し替える',
-      '- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Building WebKit locally」',
+      '- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Release build」と「Building WebKit locally」。WebKit を手元のソースに差し替えたリリースビルドは `bun run build:release:local`',
     ].join('\n'),
     [
-      `1. 上のソースで Bun をビルドし、\`bun --version\` が \`.bun-version\`（${bunVersion}）と同じ版を返す \`bun\` を PATH の先頭に置く`,
+      `1. 上のソースで、debug ではなくリリースビルドの Bun を作り（debug ビルドの \`bun --version\` は \`_debug\` が付き、手順 2 の版の検査を通らない）、\`bun --version\` が \`.bun-version\`（${bunVersion}）と同じ版を返す \`bun\` を PATH の先頭に置く`,
       '2. bop のソースの根で `pnpm install --frozen-lockfile` を走らせてから、`node scripts/build.ts --host` を走らせる。`dist/bop` に、PATH の `bun` を含む単体バイナリができる',
     ].join('\n'),
-    `\`scripts/build.ts\` は \`bun build bop.ts ${COMPILE_FLAGS.join(' ')} --outfile=dist/bop\` を走らせる（\`--target\` を付けないので、実行した \`bun\` がそのままバイナリに入る）。`,
+    `\`scripts/build.ts\` は \`bun build bop.ts ${COMPILE_FLAGS.join(' ')} --outfile=dist/bop\` を走らせる（\`--target\` を付けないので、実行した \`bun\` がそのままバイナリに入る）。この \`bun build\` だけを直に打たない。表記の埋め込みはこのスクリプトが先に済ませるので、直に打つと \`bop licenses\` が使えないバイナリができる。`,
   ].join('\n\n');
 }
 

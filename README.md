@@ -152,8 +152,8 @@ BOP_BIN=dist/bop-darwin-arm64 pnpm test      # 子プロセスで起動するテ
 - Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと `bunfig.toml` を読む。`scripts/release-files.ts` の `COMPILE_FLAGS` でこれを止めており、`lib/entry-runtime.test.ts` がバイナリに対して確かめる
 - Bun は環境変数 `BUN_CONFIG_VERBOSE_FETCH` があると、要求のヘッダー（トークン）を標準エラーに出す。`bop` はこの変数が付いていると（`0` と `false` を除く）、何も送らずに使い方の誤り（2）で終わる。Node で動かすときも同じ
 - 環境変数の `BUN_OPTIONS`（`--preload` など）と `BUN_BE_BUN` も Bun が `bop` より先に読む。`NODE_OPTIONS` と同じく、信頼できない値を付けたまま `bop` を打たない
-- Bun を上げるときは、`.bun-version` と一緒に、その版の `LICENSE.md` を `licenses/bun-v<版>.md` に写す。`scripts/build.ts` が、この文と同梱した npm のパッケージのライセンス文から表記を作り、Release の `THIRD_PARTY_LICENSES.md` と、バイナリに埋め込む `bop licenses` の出力の両方に同じ中身を使うので、ほかに更新するものは無い（Bun のソースと WebKit の入手先は版から組むので、表記の本文は手で直さない）
-- 表記は、`scripts/build.ts` がコンパイルの間だけ `notice.generated.md`（git に入れない）に置き、`bop.ts` が text の import でバイナリに埋め込む。Node でソースから動かすと、この import は読めず、`bop licenses` は使い方の誤り（2）になる
+- Bun を上げるときは、`.bun-version` と一緒に、その版の `LICENSE.md` を `licenses/bun-v<版>.md` に写す。`scripts/build.ts` が、この文と同梱した npm のパッケージのライセンス文から表記を作り、Release の `THIRD_PARTY_LICENSES.md` と、バイナリに埋め込む `bop licenses` の出力の両方に同じ中身を使うので、ほかに更新するものは無い（bop と Bun のソースの入手先は版から組み、WebKit は Bun のソースの指定を指すので、表記の本文は手で直さない）
+- 表記は、`scripts/build.ts` がコンパイルの間だけ `notice.generated.md`（git に入れない）に置き、`bop.ts` が text の import でバイナリに埋め込む。Node は既定でこの import を読めず（`--experimental-import-text` を付けると、`bop.ts` の隣のファイルを読む）、ソースから動かした `bop licenses` は使い方の誤り（2）になる。表記が空のときも同じ
 
 ## ライセンス
 
@@ -166,13 +166,15 @@ Bun は LGPL-2 の JavaScriptCore（と WebKit）を静的に結合している�
 - bop のソース: `https://github.com/banmen-dev/cli/tree/v<版>`（使っている版は `bop --version`）
 - Bun のソース: `https://github.com/oven-sh/bun/tree/bun-v<Bun の版>`（Bun の版は `.bun-version`）
 - WebKit（JavaScriptCore）のソース: <https://github.com/oven-sh/WebKit>。使うコミットは、Bun のソースの `cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`。WebKit を変えたときは、この指定も差し替える
-- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Building WebKit locally」
+- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Release build」と「Building WebKit locally」。WebKit を手元のソースに差し替えたリリースビルドは `bun run build:release:local`
 
 ```bash
-# 差し替えた Bun を PATH の先頭に置く（`bun --version` が `.bun-version` と同じ版を返すこと）
+# 差し替えた Bun（リリースビルド）を PATH の先頭に置く。`bun --version` が `.bun-version` と同じ版を返すこと
+# （debug ビルドは `_debug` が付くので、`scripts/build.ts` の版の検査を通らない）
 pnpm install --frozen-lockfile
 node scripts/build.ts --host    # dist/bop に、PATH の bun を含む単体バイナリを作る
 ```
 
-- `--host` は `bun build bop.ts <COMPILE_FLAGS> --outfile=dist/bop` を走らせる。`COMPILE_FLAGS` は `scripts/release-files.ts` の定義で、実行した場所の dotenv 形式のファイルと `bunfig.toml` などを読まない指定。`--target` を付けないので、実行した `bun` がそのままバイナリに入る
-- `dist/` には、表記の `THIRD_PARTY_LICENSES.md` も置く。同じ手順を、表記の中にも書いている（`bop licenses`）
+- `--host` は `bun build bop.ts <COMPILE_FLAGS> --outfile=dist/bop` を走らせる。`COMPILE_FLAGS` は `scripts/release-files.ts` の定義で、実行した場所の dotenv 形式のファイルと `bunfig.toml` などを読まない指定。`--target` を付けないので、実行した `bun` がそのままバイナリに入る。この `bun build` だけを直に打たない。表記の埋め込みは `scripts/build.ts` が先に済ませるので、直に打つと `bop licenses` が使えないバイナリができる
+- `dist/` を作り直し、`bop` と表記の `THIRD_PARTY_LICENSES.md` だけを置く。同じ手順を、表記の中にも書いている（`bop licenses`）
+- bop のソースの URL は、`package.json` の `version` のタグを指す。タグでないコミットから作ったバイナリでは、中身と違うコミットを指しうる（Release のバイナリはタグから作る）

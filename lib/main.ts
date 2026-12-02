@@ -282,7 +282,9 @@ export async function catalogFor(deps: CliDeps, connection: Connection): Promise
 async function licensesCommand(args: string[], deps: CliDeps): Promise<number> {
   if (args.length > 0) throw usage('unexpected extra arguments for licenses');
   const notice = await deps.notice?.();
-  if (notice === undefined) throw usage('licenses is only available in the standalone binary built by pnpm build');
+  // 空の表記も未埋め込みとして断る（ビルドが中断して空のファイルが残った場合に、何も出さず 0 で終わらないため）
+  if (!notice)
+    throw usage('this build has no embedded license notice; build the standalone binary with node scripts/build.ts');
   deps.stdout(notice);
   return 0;
 }
