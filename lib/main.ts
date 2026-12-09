@@ -2,7 +2,7 @@
 // 操作の定義は持たず、一覧は API から取る
 import { VERSION } from './version.ts';
 
-export type Profile = { url?: string; token?: string; org?: string; workspace?: string };
+export type Profile = { url?: string; token?: string; team?: string; space?: string };
 
 export type Config = { default_profile?: string; profiles: Record<string, Profile> };
 
@@ -58,7 +58,7 @@ export function reportOf(error: unknown): { text: string; exitCode: number } {
 }
 
 // この版の bop が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
-const SCOPE_NAMES = ['outside', 'organization', 'workspace'] as const;
+const SCOPE_NAMES = ['outside', 'team', 'space'] as const;
 
 export type CatalogOperation = {
   name: string;
@@ -111,7 +111,7 @@ export const DEFAULT_URL = 'https://banmen.ucan-lab.workers.dev';
 
 // 空の環境変数は未設定として扱う
 const envOf = (deps: CliDeps, key: string): string | undefined => deps.env[key] || undefined;
-const settingEnvOf = (deps: CliDeps, setting: 'ORG' | 'WORKSPACE' | 'PROFILE'): string | undefined =>
+const settingEnvOf = (deps: CliDeps, setting: 'TEAM' | 'SPACE' | 'PROFILE'): string | undefined =>
   envOf(deps, `BANMEN_${setting}`);
 
 // 設定ファイルが読めない（壊れた JSON など）のはサーバーへ送る前の誤り。元の message には設定の中身（トークン）が入りうるので使わない
@@ -139,7 +139,7 @@ async function writeConfig(deps: CliDeps, config: Config): Promise<void> {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// { default_profile?, profiles: { <名前>: { url?, token?, org?, workspace? } } } の形か。項目は文字列に限り、名前に組み込みの項目の名前は使えない
+// { default_profile?, profiles: { <名前>: { url?, token?, team?, space? } } } の形か。項目は文字列に限り、名前に組み込みの項目の名前は使えない
 function isConfig(value: unknown): value is Config {
   if (!isRecord(value) || !isRecord(value.profiles)) return false;
   if (value.default_profile !== undefined && typeof value.default_profile !== 'string') return false;
@@ -147,9 +147,7 @@ function isConfig(value: unknown): value is Config {
   return Object.values(value.profiles).every(
     (profile) =>
       isRecord(profile) &&
-      ['url', 'token', 'org', 'workspace'].every(
-        (key) => profile[key] === undefined || typeof profile[key] === 'string',
-      ),
+      ['url', 'token', 'team', 'space'].every((key) => profile[key] === undefined || typeof profile[key] === 'string'),
   );
 }
 
@@ -178,13 +176,13 @@ function checkedUrl(raw: string): string {
 
 async function configCommand(args: string[], deps: CliDeps): Promise<number> {
   const { options, positional } = optionsOf(args);
-  if (options.extra.length > 0 || options.org !== undefined || options.workspace !== undefined) {
+  if (options.extra.length > 0 || options.team !== undefined || options.space !== undefined) {
     throw usage('unexpected extra arguments for config');
   }
   const config = (await readConfig(deps)) ?? { profiles: {} };
   if (positional[0] === 'set') {
-    const key = positional[1] as 'url' | 'org' | 'workspace' | 'token' | undefined;
-    if (!key || !['url', 'org', 'workspace', 'token'].includes(key)) throw usage('invalid key for config set');
+    const key = positional[1] as 'url' | 'team' | 'space' | 'token' | undefined;
+    if (!key || !['url', 'team', 'space', 'token'].includes(key)) throw usage('invalid key for config set');
     if (key === 'token') {
       if (positional.length !== 2) throw usage('give the token on standard input');
     } else {
@@ -223,7 +221,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
   throw usage('invalid config usage');
 }
 
-export type Options = { profile?: string; org?: string; workspace?: string; extra: string[] };
+export type Options = { profile?: string; team?: string; space?: string; extra: string[] };
 
 function optionsOf(args: string[]): { positional: string[]; options: Options } {
   const positional: string[] = [];
@@ -237,7 +235,7 @@ function optionsOf(args: string[]): { positional: string[]; options: Options } {
     const key = arg.slice(2);
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw usage(`--${key} needs a value`);
-    if (key === 'profile' || key === 'org' || key === 'workspace') {
+    if (key === 'profile' || key === 'team' || key === 'space') {
       if (options[key] !== undefined) throw usage(`--${key} is given more than once`);
       options[key] = value;
     } else options.extra.push(key, value);
@@ -327,7 +325,7 @@ function urlAndTokenOf(deps: CliDeps, profile: Profile | undefined): { url: stri
   return { url: profileUrl ?? DEFAULT_URL, token: profileToken };
 }
 
-export type Connection = { url: string; token: string; org?: string; workspace?: string };
+export type Connection = { url: string; token: string; team?: string; space?: string };
 export async function connectionOf(options: Options, deps: CliDeps): Promise<Connection> {
   const config = (await readConfig(deps)) ?? { profiles: {} };
   // 設定の空の default_profile は未設定と同じ（空の BANMEN_PROFILE とそろえる）
@@ -344,8 +342,8 @@ export async function connectionOf(options: Options, deps: CliDeps): Promise<Con
   return {
     url: checkedUrl(url),
     token,
-    org: options.org ?? settingEnvOf(deps, 'ORG') ?? profile?.org,
-    workspace: options.workspace ?? settingEnvOf(deps, 'WORKSPACE') ?? profile?.workspace,
+    team: options.team ?? settingEnvOf(deps, 'TEAM') ?? profile?.team,
+    space: options.space ?? settingEnvOf(deps, 'SPACE') ?? profile?.space,
   };
 }
 
@@ -391,28 +389,28 @@ async function callCommand(args: string[], deps: CliDeps): Promise<number> {
   return 0;
 }
 
-// 一覧にある操作を呼ぶ。組織の slug とワークスペースの ID を補い、API のエラーは ApiCliError で投げる。bop call と bop mcp が共通に使う。input は書き換える
+// 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。bop call と bop mcp が共通に使う。input は書き換える
 export async function callOperation(
   deps: CliDeps,
   connection: Connection,
   operation: CatalogOperation,
   input: Record<string, unknown>,
 ): Promise<unknown> {
-  if (operation.scope !== 'outside' && !connection.org) throw usage('org is required');
-  if (operation.scope === 'workspace' && input.workspace_id === undefined) {
-    if (!connection.workspace) throw usage('workspace is required');
-    input.workspace_id = connection.workspace;
+  if (operation.scope !== 'outside' && !connection.team) throw usage('team is required');
+  if (operation.scope === 'space' && input.space_id === undefined) {
+    if (!connection.space) throw usage('space is required');
+    input.space_id = connection.space;
   }
   const path =
     operation.scope === 'outside'
       ? `/api/${operation.name}`
-      : `/api/${encodeURIComponent(connection.org!)}/${operation.name}`;
+      : `/api/${encodeURIComponent(connection.team!)}/${operation.name}`;
   const response = await request(deps, connection, path, input);
   if (!response.ok) throw await apiError(response);
   return await jsonOf(response);
 }
 
-// bop mcp の引数（--profile、--org、--workspace、--allow-write）から接続先を決める。接続先は bop call と同じ順で補う。
+// bop mcp の引数（--profile、--team、--space、--allow-write）から接続先を決める。接続先は bop call と同じ順で補う。
 // --allow-write は値を取らないフラグで、bop mcp だけが受ける（bop call と bop ops は optionsOf に渡るので、付けると使い方の誤りのまま）
 export async function connectionFromArgs(
   args: string[],
@@ -420,7 +418,7 @@ export async function connectionFromArgs(
 ): Promise<{ connection: Connection; allowWrite: boolean }> {
   // 値を取るフラグの直後の --allow-write は値の位置なので取り除かず、optionsOf に「値が無い」の誤りとして渡す
   const isFlag = (arg: string, index: number) =>
-    arg === '--allow-write' && !['--profile', '--org', '--workspace'].includes(args[index - 1] ?? '');
+    arg === '--allow-write' && !['--profile', '--team', '--space'].includes(args[index - 1] ?? '');
   const flags = args.filter(isFlag);
   if (flags.length > 1) throw usage('--allow-write is given more than once');
   const { positional, options } = optionsOf(args.filter((arg, index) => !isFlag(arg, index)));

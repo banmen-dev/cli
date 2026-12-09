@@ -55,10 +55,10 @@ describe('前の置き場所（~/.config/scrum-guild/config.json）だけがあ�
       mkdirSync(join(home, '.config', 'scrum-guild'), { recursive: true });
       const before = { default_profile: 'main', profiles: { main: { url: 'https://guild.example', token: 'old' } } };
       writeFileSync(legacy, JSON.stringify(before));
-      const result = await bop(['config', 'set', 'org', 'aoba'], { HOME: home }, home);
+      const result = await bop(['config', 'set', 'team', 'aoba'], { HOME: home }, home);
       assert.equal(result.code, 0, result.stderr);
       const written = JSON.parse(readFileSync(join(home, '.config', 'banmen', 'config.json'), 'utf8')) as unknown;
-      assert.deepEqual(written, { profiles: { main: { org: 'aoba' } } });
+      assert.deepEqual(written, { profiles: { main: { team: 'aoba' } } });
       assert.deepEqual(JSON.parse(readFileSync(legacy, 'utf8')), before);
     } finally {
       rmSync(home, { recursive: true, force: true });

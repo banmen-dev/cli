@@ -10,7 +10,7 @@ const TOKEN = `bnp_${'M'.repeat(43)}`;
 const OTHER_TOKEN = `bnp_${'E'.repeat(43)}`;
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
-  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $schema: 'https://json-schema.team/draft/2020-12/schema',
   type: 'object',
   properties,
   required,
@@ -32,9 +32,9 @@ const resetOperations = () => {
       name: 'task-edit',
       description: 'タスクを書き換える',
       mode: 'write',
-      scope: 'workspace',
+      scope: 'space',
       permission: 'member',
-      input_schema: object({ workspace_id: { type: 'string' }, title: { type: 'string' } }, ['workspace_id', 'title']),
+      input_schema: object({ space_id: { type: 'string' }, title: { type: 'string' } }, ['space_id', 'title']),
       output_schema: object({}),
     },
   ];
@@ -88,7 +88,7 @@ async function connected(args: string[], world: ReturnType<typeof setup>) {
 describe('bop mcp', () => {
   test('tools/list で操作の一覧が道具として見える。サーバーに足すと次の tools/list で増える', async () => {
     resetOperations();
-    const world = setup(profile({ org: 'aoba', workspace: 'ws-1' }));
+    const world = setup(profile({ team: 'aoba', space: 'ws-1' }));
     const { client, done } = await connected(['--allow-write'], world);
     const first = await client.listTools();
     assert.deepEqual(
@@ -120,21 +120,21 @@ describe('bop mcp', () => {
 
   test('tools/call でトークン付きの API を呼び、本文の JSON を text で返す', async () => {
     resetOperations();
-    const world = setup(profile({ org: 'aoba', workspace: 'ws-1' }));
+    const world = setup(profile({ team: 'aoba', space: 'ws-1' }));
     const { client, done } = await connected(['--allow-write'], world);
     const result = await client.callTool({ name: 'task-edit', arguments: { title: '新しい題名' } });
     assert.equal(result.isError, undefined);
     assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify({ path: '/api/aoba/task-edit' }) }]);
     const call = world.seen.find((item) => item.path === '/api/aoba/task-edit')!;
     assert.equal(call.authorization, `Bearer ${TOKEN}`);
-    assert.deepEqual(call.body, { title: '新しい題名', workspace_id: 'ws-1' });
+    assert.deepEqual(call.body, { title: '新しい題名', space_id: 'ws-1' });
     await client.close();
     await done;
   });
 
   test('一覧に無い道具を呼ぶと isError の結果で、サーバーは落ちない', async () => {
     resetOperations();
-    const world = setup(profile({ org: 'aoba' }));
+    const world = setup(profile({ team: 'aoba' }));
     const { client, done } = await connected([], world);
     const result = await client.callTool({ name: 'no-such-tool', arguments: {} });
     assert.equal(result.isError, true);
@@ -145,18 +145,18 @@ describe('bop mcp', () => {
     await done;
   });
 
-  test('--profile、--org、--workspace を bop call と同じ意味で受ける', async () => {
+  test('--profile、--team、--space を bop call と同じ意味で受ける', async () => {
     resetOperations();
     const config: Config = {
       default_profile: 'main',
       profiles: {
-        main: { url: 'https://guild.example', token: TOKEN, org: 'aoba' },
-        sub: { url: 'https://sub.example', token: OTHER_TOKEN, org: 'sub-org' },
+        main: { url: 'https://guild.example', token: TOKEN, team: 'aoba' },
+        sub: { url: 'https://sub.example', token: OTHER_TOKEN, team: 'sub-org' },
       },
     };
     const world = setup(config);
     const { client, done } = await connected(
-      ['--profile', 'sub', '--org', 'momiji', '--workspace', 'ws-9', '--allow-write'],
+      ['--profile', 'sub', '--team', 'momiji', '--space', 'ws-9', '--allow-write'],
       world,
     );
     const tools = await client.listTools();
@@ -165,14 +165,14 @@ describe('bop mcp', () => {
     const call = world.seen.find((item) => item.path.endsWith('/task-edit'))!;
     assert.equal(call.path, '/api/momiji/task-edit');
     assert.equal(call.authorization, `Bearer ${OTHER_TOKEN}`);
-    assert.deepEqual(call.body, { title: 'x', workspace_id: 'ws-9' });
+    assert.deepEqual(call.body, { title: 'x', space_id: 'ws-9' });
     await client.close();
     await done;
   });
 
   test('標準出力と標準エラーに何も書かず、トークンはどこにも出ない', async () => {
     resetOperations();
-    const world = setup(profile({ org: 'aoba' }));
+    const world = setup(profile({ team: 'aoba' }));
     const { client, done } = await connected([], world);
     await client.listTools();
     await client.callTool({ name: 'who-am-i', arguments: {} });
@@ -234,7 +234,7 @@ describe('bop mcp の起動の誤り', () => {
 describe('bop mcp の --allow-write', () => {
   test('既定では読み取りの道具だけを出し、書き込みの道具の tools/call は isError', async () => {
     resetOperations();
-    const world = setup(profile({ org: 'aoba', workspace: 'ws-1' }));
+    const world = setup(profile({ team: 'aoba', space: 'ws-1' }));
     const { client, done } = await connected([], world);
     assert.deepEqual(
       (await client.listTools()).tools.map((tool) => tool.name),
@@ -250,8 +250,8 @@ describe('bop mcp の --allow-write', () => {
 
   test('--allow-write が runMcp まで届き、書き込みの道具が出て呼べる。ほかのフラグと並べてもよい', async () => {
     resetOperations();
-    const world = setup(profile({ org: 'aoba' }));
-    const { client, done } = await connected(['--workspace', 'ws-9', '--allow-write'], world);
+    const world = setup(profile({ team: 'aoba' }));
+    const { client, done } = await connected(['--space', 'ws-9', '--allow-write'], world);
     assert.deepEqual(
       (await client.listTools()).tools.map((tool) => tool.name),
       ['who-am-i', 'task-edit'],
@@ -260,7 +260,7 @@ describe('bop mcp の --allow-write', () => {
     assert.equal(result.isError, undefined);
     assert.deepEqual(world.seen.find((item) => item.path.endsWith('/task-edit'))!.body, {
       title: 'x',
-      workspace_id: 'ws-9',
+      space_id: 'ws-9',
     });
     await client.close();
     await done;
@@ -275,8 +275,8 @@ describe('bop mcp の --allow-write', () => {
 
   test('値を取るフラグの直後の --allow-write は値の位置なので、フラグとして受けず 2', async () => {
     for (const args of [
-      ['--org', '--allow-write', 'aoba'],
-      ['--workspace', '--allow-write', 'ws-1'],
+      ['--team', '--allow-write', 'aoba'],
+      ['--space', '--allow-write', 'ws-1'],
       ['--profile', '--allow-write', 'main'],
     ]) {
       const world = setup(profile());

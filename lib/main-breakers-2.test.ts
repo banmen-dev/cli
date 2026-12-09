@@ -12,7 +12,7 @@ const TOKEN = `bnp_${'L'.repeat(43)}`;
 const TOKEN_ENV = `bnp_${'V'.repeat(43)}`;
 
 const object = (properties: Record<string, unknown>) => ({
-  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $schema: 'https://json-schema.team/draft/2020-12/schema',
   type: 'object',
   properties,
   required: [],
@@ -51,7 +51,7 @@ const catalog = {
       scope: 'outside',
       permission: 'login',
       input_schema: {
-        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        $schema: 'https://json-schema.team/draft/2020-12/schema',
         oneOf: [
           {
             type: 'object',
@@ -190,11 +190,11 @@ describe('config の書き込みの経路', () => {
 
   test('BANMEN_PROFILE を付けた config set は、その名前の接続先に書き、ほかの接続先と既定を変えない', async () => {
     const config = memoryStore(oneProfile());
-    const result = await bop(['config', 'set', 'org', 'kaede'], { config, env: { BANMEN_PROFILE: 'night' } });
+    const result = await bop(['config', 'set', 'team', 'kaede'], { config, env: { BANMEN_PROFILE: 'night' } });
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(config.current(), {
       default_profile: 'main',
-      profiles: { main: { url: URL_MAIN, token: TOKEN }, night: { org: 'kaede' } },
+      profiles: { main: { url: URL_MAIN, token: TOKEN }, night: { team: 'kaede' } },
     });
   });
 });

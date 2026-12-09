@@ -27,8 +27,8 @@ const catalog = {
       brightness: { type: 'number' },
       label: { type: 'string' },
     }),
-    entry('lantern-org', 'organization', { label: { type: 'string' } }),
-    entry('lantern-ws', 'workspace', { workspace_id: { type: 'string' } }),
+    entry('lantern-org', 'team', { label: { type: 'string' } }),
+    entry('lantern-ws', 'space', { space_id: { type: 'string' } }),
   ],
 };
 
@@ -50,8 +50,8 @@ function memoryStore(initial?: Config) {
 const twoProfiles = (): Config => ({
   default_profile: 'main',
   profiles: {
-    main: { url: URL_A, token: TOKEN_A, org: 'aoba', workspace: 'ws-aoba' },
-    sub: { url: URL_B, token: TOKEN_B, org: 'kaede' },
+    main: { url: URL_A, token: TOKEN_A, team: 'aoba', space: 'ws-aoba' },
+    sub: { url: URL_B, token: TOKEN_B, team: 'kaede' },
   },
 });
 
@@ -118,15 +118,15 @@ describe('call の JSON は、つながる前に確かめる', () => {
 });
 
 describe('空の環境変数は未設定として扱う', () => {
-  test('BANMEN_URL、BANMEN_TOKEN、BANMEN_ORG、BANMEN_WORKSPACE、BANMEN_PROFILE が空なら、設定の値を使う', async () => {
+  test('BANMEN_URL、BANMEN_TOKEN、BANMEN_TEAM、BANMEN_SPACE、BANMEN_PROFILE が空なら、設定の値を使う', async () => {
     const result = await bop(['call', 'lantern-ws'], {
-      env: { BANMEN_URL: '', BANMEN_TOKEN: '', BANMEN_ORG: '', BANMEN_WORKSPACE: '', BANMEN_PROFILE: '' },
+      env: { BANMEN_URL: '', BANMEN_TOKEN: '', BANMEN_TEAM: '', BANMEN_SPACE: '', BANMEN_PROFILE: '' },
     });
     assert.equal(result.code, 0, result.stderr);
     const last = result.calls.at(-1)!;
     assert.equal(last.url, `${URL_A}/api/aoba/lantern-ws`);
     assert.equal(last.authorization, `Bearer ${TOKEN_A}`);
-    assert.deepEqual(last.body, { workspace_id: 'ws-aoba' });
+    assert.deepEqual(last.body, { space_id: 'ws-aoba' });
   });
 });
 
@@ -324,7 +324,7 @@ describe('余分な引数を断る', () => {
     ['config', 'use', 'main', 'sub'],
     ['config', 'set', 'url', URL_B, '--foo', 'bar'],
     ['config', 'set', 'url', URL_B, 'extra'],
-    ['config', 'set', 'org', 'kaede', '--org', 'x'],
+    ['config', 'set', 'team', 'kaede', '--team', 'x'],
     ['config', 'set', 'token', '--foo', 'bar'],
     ['call', 'lantern-set', '--count', '1', '--count', '2'],
     ['call', 'lantern-set', '--label', 'a', '--label', 'a'],
@@ -434,9 +434,9 @@ describe('変異で生き残った箇所', () => {
     usageError(await bop(['ops'], { config: memoryStore(config) }));
   });
 
-  test('入力の workspace_id が空の文字列なら、補わずにそのまま送る', async () => {
-    const result = await bop(['call', 'lantern-ws', '{"workspace_id":""}']);
+  test('入力の space_id が空の文字列なら、補わずにそのまま送る', async () => {
+    const result = await bop(['call', 'lantern-ws', '{"space_id":""}']);
     assert.equal(result.code, 0, result.stderr);
-    assert.deepEqual(result.calls.at(-1)!.body, { workspace_id: '' });
+    assert.deepEqual(result.calls.at(-1)!.body, { space_id: '' });
   });
 });

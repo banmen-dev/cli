@@ -175,8 +175,8 @@ describe('選んだ接続先と環境変数のトークン', () => {
     });
   }
 
-  test('選んだ接続先が url も token も持たなければ（org だけ、空の token）、BANMEN_TOKEN だけで本番へ送る', async () => {
-    for (const profile of [{ org: 'aoba' }, { token: '' }]) {
+  test('選んだ接続先が url も token も持たなければ（team だけ、空の token）、BANMEN_TOKEN だけで本番へ送る', async () => {
+    for (const profile of [{ team: 'aoba' }, { token: '' }]) {
       const result = await run(
         ['ops', '--profile', 'other'],
         { BANMEN_TOKEN: TOKEN_WRITE },
