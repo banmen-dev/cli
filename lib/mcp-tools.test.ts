@@ -14,7 +14,7 @@ const URL_MAIN = 'https://guild.example';
 const TOKEN = `bnp_${'M'.repeat(43)}`;
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
-  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $schema: 'https://json-schema.team/draft/2020-12/schema',
   type: 'object',
   properties,
   required,
@@ -26,24 +26,18 @@ const catalog = {
       name: 'task-edit',
       description: 'タスクを書き換える',
       mode: 'write',
-      scope: 'workspace',
+      scope: 'space',
       permission: 'member',
-      input_schema: object({ workspace_id: { type: 'string' }, task_id: { type: 'string' } }, [
-        'workspace_id',
-        'task_id',
-      ]),
+      input_schema: object({ space_id: { type: 'string' }, task_id: { type: 'string' } }, ['space_id', 'task_id']),
       output_schema: object({ task_id: { type: 'string' } }, ['task_id']),
     },
     {
       name: 'task-get',
       description: 'タスクを返す',
       mode: 'read',
-      scope: 'organization',
-      permission: 'organization',
-      input_schema: object({ task_id: { type: 'string' }, workspace_id: { type: 'string' } }, [
-        'task_id',
-        'workspace_id',
-      ]),
+      scope: 'team',
+      permission: 'team',
+      input_schema: object({ task_id: { type: 'string' }, space_id: { type: 'string' } }, ['task_id', 'space_id']),
       output_schema: object({ title: { type: 'string' } }, ['title']),
     },
     {
@@ -60,12 +54,12 @@ const catalog = {
       name: 'pick',
       description: '分岐の入力',
       mode: 'write',
-      scope: 'workspace',
+      scope: 'space',
       permission: 'member',
       input_schema: {
         oneOf: [
-          object({ workspace_id: { type: 'string' }, kind: { const: 'a' } }, ['workspace_id', 'kind']),
-          object({ workspace_id: { type: 'string' }, kind: { const: 'b' } }, ['workspace_id', 'kind']),
+          object({ space_id: { type: 'string' }, kind: { const: 'a' } }, ['space_id', 'kind']),
+          object({ space_id: { type: 'string' }, kind: { const: 'b' } }, ['space_id', 'kind']),
         ],
       },
       output_schema: object({}),
@@ -121,11 +115,7 @@ describe('listTools', () => {
         ['task-edit', 'タスクを書き換える', false],
         ['task-get', 'タスクを返す', true],
         ['who-am-i', 'ログインしているアカウントを返す', true],
-        [
-          'pick',
-          '分岐の入力\nbranches: kind=a requires: workspace_id, kind / kind=b requires: workspace_id, kind',
-          false,
-        ],
+        ['pick', '分岐の入力\nbranches: kind=a requires: space_id, kind / kind=b requires: space_id, kind', false],
       ],
     );
     const expected: Record<string, unknown> = { ...catalog.operations[0]!.input_schema };
@@ -151,21 +141,21 @@ describe('listTools', () => {
     assert.ok(server.requests.every((request) => request.authorization === `Bearer ${TOKEN}`));
   });
 
-  test('接続先がワークスペースを持つと、workspace の操作の workspace_id が required から外れる', async () => {
-    const tools = await listTools(depsOf(fakeServer()), connectionOf({ org: 'aoba', workspace: 'ws-1' }));
+  test('接続先がスペースを持つと、space の操作の space_id が required から外れる', async () => {
+    const tools = await listTools(depsOf(fakeServer()), connectionOf({ team: 'aoba', space: 'ws-1' }));
     const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
     assert.deepEqual(byName['task-edit']!.inputSchema.required, ['task_id']);
     // properties には残り、AI は上書きできる
-    assert.ok('workspace_id' in (byName['task-edit']!.inputSchema.properties as object));
+    assert.ok('space_id' in (byName['task-edit']!.inputSchema.properties as object));
     // 補わない scope の操作は、そのまま
-    assert.deepEqual(byName['task-get']!.inputSchema.required, ['task_id', 'workspace_id']);
+    assert.deepEqual(byName['task-get']!.inputSchema.required, ['task_id', 'space_id']);
     // 平らにした pick の required からも外れる
     assert.deepEqual(byName['pick']!.inputSchema.required, ['kind']);
   });
 
-  test('ワークスペースを持たない接続先では required のまま', async () => {
-    const tools = await listTools(depsOf(fakeServer()), connectionOf({ org: 'aoba' }));
-    assert.deepEqual(tools[0]!.inputSchema.required, ['workspace_id', 'task_id']);
+  test('スペースを持たない接続先では required のまま', async () => {
+    const tools = await listTools(depsOf(fakeServer()), connectionOf({ team: 'aoba' }));
+    assert.deepEqual(tools[0]!.inputSchema.required, ['space_id', 'task_id']);
   });
 
   test('required が空になるときは required を外す', async () => {
@@ -173,16 +163,16 @@ describe('listTools', () => {
       operations: [
         {
           name: 'ws-only',
-          description: 'ワークスペースだけ',
+          description: 'スペースだけ',
           mode: 'read',
-          scope: 'workspace',
+          scope: 'space',
           permission: 'member',
-          input_schema: object({ workspace_id: { type: 'string' } }, ['workspace_id']),
+          input_schema: object({ space_id: { type: 'string' } }, ['space_id']),
           output_schema: object({}),
         },
       ],
     };
-    const tools = await listTools(depsOf(fakeServer({ operations })), connectionOf({ org: 'aoba', workspace: 'ws-1' }));
+    const tools = await listTools(depsOf(fakeServer({ operations })), connectionOf({ team: 'aoba', space: 'ws-1' }));
     assert.ok(!('required' in tools[0]!.inputSchema));
   });
 });
@@ -191,22 +181,22 @@ describe('listTools', () => {
 const providerBranch = (provider: string, fields: Record<string, unknown>, required: string[]) => ({
   type: 'object',
   properties: {
-    workspace_id: { type: 'string' },
+    space_id: { type: 'string' },
     role: { enum: ['leader', 'member'] },
     provider: { const: provider },
     ...fields,
   },
-  required: ['workspace_id', 'role', 'provider', ...required],
+  required: ['space_id', 'role', 'provider', ...required],
   additionalProperties: false,
 });
 const invitationCreate = {
   name: 'invitation-create',
   description: '人を招待する',
   mode: 'write',
-  scope: 'workspace',
+  scope: 'space',
   permission: 'leader',
   input_schema: {
-    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $schema: 'https://json-schema.team/draft/2020-12/schema',
     oneOf: [
       providerBranch('github', { username: { type: 'string' }, login_subject: { type: 'string' } }, [
         'username',
@@ -236,7 +226,7 @@ const forbiddenTop = ['oneOf', 'anyOf', 'allOf'];
 describe('最上位が oneOf と anyOf の入力は、1つの object に平らにする', () => {
   test('invitation-create: 最上位に oneOf/anyOf/allOf が無く、各分岐の項目が全部 properties にある', async () => {
     const operations = { operations: [invitationCreate, adminNominee] };
-    const tools = await listTools(depsOf(fakeServer({ operations })), connectionOf({ org: 'aoba' }));
+    const tools = await listTools(depsOf(fakeServer({ operations })), connectionOf({ team: 'aoba' }));
     for (const tool of tools) {
       assert.equal(tool.inputSchema.type, 'object');
       for (const key of forbiddenTop) assert.ok(!(key in tool.inputSchema), `${tool.name} の最上位に ${key}`);
@@ -244,15 +234,15 @@ describe('最上位が oneOf と anyOf の入力は、1つの object に平ら�
     }
     const invitation = tools[0]!.inputSchema;
     const properties = invitation.properties as Record<string, unknown>;
-    for (const key of ['workspace_id', 'role', 'provider', 'username', 'login_subject', 'email']) {
+    for (const key of ['space_id', 'role', 'provider', 'username', 'login_subject', 'email']) {
       assert.ok(key in properties, key);
     }
     // 全分岐に共通のものだけ必須
-    assert.deepEqual(invitation.required, ['workspace_id', 'role', 'provider']);
+    assert.deepEqual(invitation.required, ['space_id', 'role', 'provider']);
     // 同名の項目で Schema が分かれる provider は anyOf でまとめる
     assert.deepEqual(properties.provider, { anyOf: [{ const: 'github' }, { const: 'google' }] });
     // 同じ Schema の項目はそのまま
-    assert.deepEqual(properties.workspace_id, { type: 'string' });
+    assert.deepEqual(properties.space_id, { type: 'string' });
     // 分岐ごとの条件を description の末尾に足す
     assert.ok(tools[0]!.description.startsWith('人を招待する'));
     assert.ok(tools[0]!.description.includes('branches:'));
@@ -264,12 +254,12 @@ describe('最上位が oneOf と anyOf の入力は、1つの object に平ら�
     assert.deepEqual(nominee.required, ['provider']);
   });
 
-  test('workspace_id の required を外す処理が、平らにした後の形でも効く', async () => {
+  test('space_id の required を外す処理が、平らにした後の形でも効く', async () => {
     const operations = { operations: [invitationCreate] };
-    const tools = await listTools(depsOf(fakeServer({ operations })), connectionOf({ org: 'aoba', workspace: 'ws-1' }));
+    const tools = await listTools(depsOf(fakeServer({ operations })), connectionOf({ team: 'aoba', space: 'ws-1' }));
     assert.deepEqual(tools[0]!.inputSchema.required, ['role', 'provider']);
-    assert.ok('workspace_id' in (tools[0]!.inputSchema.properties as object));
-    assert.ok(!tools[0]!.description.includes('workspace_id'));
+    assert.ok('space_id' in (tools[0]!.inputSchema.properties as object));
+    assert.ok(!tools[0]!.description.includes('space_id'));
   });
 
   test('最上位の allOf も平らにする', async () => {
@@ -298,7 +288,7 @@ describe('最上位が oneOf と anyOf の入力は、1つの object に平ら�
 describe('callTool', () => {
   const parseText = (result: { content: { text: string }[] }) => JSON.parse(result.content[0]!.text);
 
-  test('組織の外の操作は /api/<name> を呼び、本文の JSON を text で返す', async () => {
+  test('チームの外の操作は /api/<name> を呼び、本文の JSON を text で返す', async () => {
     const server = fakeServer({ reply: () => ({ status: 200, body: { account_id: 'a-1' } }) });
     const result = await callTool(depsOf(server), connectionOf(), 'who-am-i', undefined);
     assert.equal(result.isError, undefined);
@@ -307,75 +297,75 @@ describe('callTool', () => {
     assert.equal(server.calls()[0]!.authorization, `Bearer ${TOKEN}`);
   });
 
-  test('組織は接続先から補い、ワークスペースは入力に無いときだけ補う', async () => {
+  test('チームは接続先から補い、スペースは入力に無いときだけ補う', async () => {
     const server = fakeServer();
-    const connection = connectionOf({ org: 'aoba', workspace: 'ws-1' });
+    const connection = connectionOf({ team: 'aoba', space: 'ws-1' });
     await callTool(depsOf(server), connection, 'task-edit', { task_id: 't-1' });
-    await callTool(depsOf(server), connection, 'task-edit', { task_id: 't-2', workspace_id: 'ws-2' });
+    await callTool(depsOf(server), connection, 'task-edit', { task_id: 't-2', space_id: 'ws-2' });
     assert.deepEqual(
       server.calls().map((call) => [call.path, call.body]),
       [
-        ['/api/aoba/task-edit', { task_id: 't-1', workspace_id: 'ws-1' }],
-        ['/api/aoba/task-edit', { task_id: 't-2', workspace_id: 'ws-2' }],
+        ['/api/aoba/task-edit', { task_id: 't-1', space_id: 'ws-1' }],
+        ['/api/aoba/task-edit', { task_id: 't-2', space_id: 'ws-2' }],
       ],
     );
   });
 
-  test('入力の org では組織を切り替えられない（接続先の組織で呼ぶ）', async () => {
+  test('入力の team ではチームを切り替えられない（接続先のチームで呼ぶ）', async () => {
     const server = fakeServer();
-    await callTool(depsOf(server), connectionOf({ org: 'aoba' }), 'task-get', { task_id: 't-1', org: 'other' });
+    await callTool(depsOf(server), connectionOf({ team: 'aoba' }), 'task-get', { task_id: 't-1', team: 'other' });
     assert.equal(server.calls()[0]!.path, '/api/aoba/task-get');
   });
 
-  test('接続先がワークスペースを持つとき、入力の workspace_id が null か空文字なら省いたものとして補う', async () => {
+  test('接続先がスペースを持つとき、入力の space_id が null か空文字なら省いたものとして補う', async () => {
     for (const empty of [null, '']) {
       const server = fakeServer();
-      await callTool(depsOf(server), connectionOf({ org: 'aoba', workspace: 'W1' }), 'task-edit', {
+      await callTool(depsOf(server), connectionOf({ team: 'aoba', space: 'W1' }), 'task-edit', {
         task_id: 't-1',
-        workspace_id: empty,
+        space_id: empty,
       });
-      assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1', workspace_id: 'W1' }, JSON.stringify(empty));
+      assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1', space_id: 'W1' }, JSON.stringify(empty));
     }
   });
 
-  test('scope が workspace でない操作の null の workspace_id は、接続先がワークスペースを持っても補わずそのまま送る', async () => {
+  test('scope が space でない操作の null の space_id は、接続先がスペースを持っても補わずそのまま送る', async () => {
     const server = fakeServer();
-    await callTool(depsOf(server), connectionOf({ org: 'aoba', workspace: 'W1' }), 'task-get', {
+    await callTool(depsOf(server), connectionOf({ team: 'aoba', space: 'W1' }), 'task-get', {
       task_id: 't-1',
-      workspace_id: null,
+      space_id: null,
     });
-    assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1', workspace_id: null });
+    assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1', space_id: null });
   });
 
-  test('接続先がワークスペースを持たないとき、null の workspace_id はそのまま送る', async () => {
+  test('接続先がスペースを持たないとき、null の space_id はそのまま送る', async () => {
     const server = fakeServer();
-    await callTool(depsOf(server), connectionOf({ org: 'aoba' }), 'task-edit', { task_id: 't-1', workspace_id: null });
-    assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1', workspace_id: null });
+    await callTool(depsOf(server), connectionOf({ team: 'aoba' }), 'task-edit', { task_id: 't-1', space_id: null });
+    assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1', space_id: null });
   });
 
   test('渡された引数を書き換えない', async () => {
     const args = { task_id: 't-1' };
-    await callTool(depsOf(fakeServer()), connectionOf({ org: 'aoba', workspace: 'ws-1' }), 'task-edit', args);
+    await callTool(depsOf(fakeServer()), connectionOf({ team: 'aoba', space: 'ws-1' }), 'task-edit', args);
     assert.deepEqual(args, { task_id: 't-1' });
   });
 
   test('API のエラーは isError で、{"status","error"} の JSON を返す', async () => {
     const body = { error: { code: 'forbidden', message: '権限が無い' } };
     const server = fakeServer({ reply: () => ({ status: 403, body }) });
-    const result = await callTool(depsOf(server), connectionOf({ org: 'aoba' }), 'task-get', { task_id: 't-1' });
+    const result = await callTool(depsOf(server), connectionOf({ team: 'aoba' }), 'task-get', { task_id: 't-1' });
     assert.equal(result.isError, true);
     assert.deepEqual(parseText(result), { status: 403, error: body.error });
   });
 
   test('一覧に無い操作は、呼ばずに isError', async () => {
     const server = fakeServer();
-    const result = await callTool(depsOf(server), connectionOf({ org: 'aoba' }), 'admin-ping', {});
+    const result = await callTool(depsOf(server), connectionOf({ team: 'aoba' }), 'admin-ping', {});
     assert.equal(result.isError, true);
     assert.equal(parseText(result).error.code, 'usage');
     assert.equal(server.calls().length, 0);
   });
 
-  test('組織が要る操作で接続先に組織が無いと isError', async () => {
+  test('チームが要る操作で接続先にチームが無いと isError', async () => {
     const server = fakeServer();
     const result = await callTool(depsOf(server), connectionOf(), 'task-get', { task_id: 't-1' });
     assert.equal(result.isError, true);
@@ -401,7 +391,7 @@ describe('--allow-write（allowWrite）', () => {
   const names = (tools: { name: string }[]) => tools.map((tool) => tool.name);
 
   test('既定では、読み取りの道具だけを一覧に出す', async () => {
-    const tools = await listToolsWith(depsOf(fakeServer()), connectionOf({ org: 'aoba' }));
+    const tools = await listToolsWith(depsOf(fakeServer()), connectionOf({ team: 'aoba' }));
     assert.deepEqual(names(tools), ['task-get', 'who-am-i']);
     assert.ok(tools.every((tool) => tool.annotations.readOnlyHint));
     // 説明に既定の注意を足さない
@@ -410,7 +400,7 @@ describe('--allow-write（allowWrite）', () => {
 
   test('既定では、書き込みの道具を名指しで呼んでも、一覧に無い操作と同じ使い方の誤りの isError で、API を呼ばない', async () => {
     const server = fakeServer();
-    const result = await callToolWith(depsOf(server), connectionOf({ org: 'aoba' }), 'task-edit', { task_id: 't-1' });
+    const result = await callToolWith(depsOf(server), connectionOf({ team: 'aoba' }), 'task-edit', { task_id: 't-1' });
     assert.equal(result.isError, true);
     const body = JSON.parse(result.content[0]!.text);
     assert.equal(body.error.code, 'usage');
@@ -420,7 +410,7 @@ describe('--allow-write（allowWrite）', () => {
 
   test('既定でも、読み取りの道具は呼べる', async () => {
     const server = fakeServer();
-    const result = await callToolWith(depsOf(server), connectionOf({ org: 'aoba' }), 'task-get', { task_id: 't-1' });
+    const result = await callToolWith(depsOf(server), connectionOf({ team: 'aoba' }), 'task-get', { task_id: 't-1' });
     assert.equal(result.isError, undefined);
     assert.equal(server.calls().length, 1);
   });
@@ -433,7 +423,7 @@ describe('--allow-write（allowWrite）', () => {
   test('allowWrite のときは、書き込みの道具も一覧に出て、呼べる', async () => {
     const server = fakeServer();
     const options = { allowWrite: true };
-    const connection = connectionOf({ org: 'aoba', workspace: 'ws-1' });
+    const connection = connectionOf({ team: 'aoba', space: 'ws-1' });
     const tools = await listToolsWith(depsOf(server), connection, options);
     assert.deepEqual(names(tools), ['task-edit', 'task-get', 'who-am-i', 'pick']);
     assert.equal(tools.find((tool) => tool.name === 'task-edit')!.annotations.readOnlyHint, false);
@@ -460,9 +450,9 @@ describe('--allow-write（allowWrite）', () => {
     const readOnly = { operations: catalog.operations.filter((operation) => operation.mode === 'read') };
     const server = fakeServer({ operations: readOnly });
     const options = { allowWrite: true };
-    const tools = await listToolsWith(depsOf(server), connectionOf({ org: 'aoba' }), options);
+    const tools = await listToolsWith(depsOf(server), connectionOf({ team: 'aoba' }), options);
     assert.deepEqual(names(tools), ['task-get', 'who-am-i']);
-    const result = await callToolWith(depsOf(server), connectionOf({ org: 'aoba' }), 'task-edit', {}, options);
+    const result = await callToolWith(depsOf(server), connectionOf({ team: 'aoba' }), 'task-edit', {}, options);
     assert.equal(result.isError, true);
     assert.equal(server.calls().length, 0);
   });

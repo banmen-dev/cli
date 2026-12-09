@@ -58,7 +58,7 @@ function labelOf(branch: Branch, index: number): string {
 // required は全分岐に共通のものだけ。分岐ごとの必須は説明の末尾に足す
 function flatten(
   input: Record<string, unknown>,
-  stripWorkspace: boolean,
+  stripSpace: boolean,
 ): { schema: Record<string, unknown>; note: string } {
   const { oneOf, anyOf, allOf, ...base } = input;
   delete base.$schema;
@@ -67,8 +67,7 @@ function flatten(
   const alternatives = [oneOf, anyOf]
     .flatMap((group) => (Array.isArray(group) ? [group.map(branchOf).filter((part) => part !== undefined)] : []))
     .filter((group) => group.length > 0);
-  const without = (required: string[]) =>
-    stripWorkspace ? required.filter((key) => key !== 'workspace_id') : required;
+  const without = (required: string[]) => (stripSpace ? required.filter((key) => key !== 'space_id') : required);
   // allOf は全部が成り立つので、基本の項目に重ねる。必須は和集合
   const all = [own, ...parts];
   let properties = mergedProperties(all);
@@ -94,8 +93,8 @@ function flatten(
 function toolOf(operation: CatalogOperation, connection: Connection): McpTool {
   const { schema, note } = flatten(
     { ...operation.input_schema },
-    // workspace_id は接続先が補えるので、必須から外す。補うのは bop call と同じく scope が workspace の操作だけ
-    Boolean(connection.workspace) && operation.scope === 'workspace',
+    // space_id は接続先が補えるので、必須から外す。補うのは bop call と同じく scope が space の操作だけ
+    Boolean(connection.space) && operation.scope === 'space',
   );
   const description = typeof operation.description === 'string' ? operation.description : '';
   return {
@@ -136,13 +135,9 @@ export async function callTool(
       .find((item) => item.name === name);
     if (!operation) throw usage(UNLISTED_OPERATION);
     const input = { ...args };
-    // 接続先がワークスペースを持つとき、null と空文字の workspace_id は省いたものとして補う（AI が空欄を埋めて渡すため。bop call は変えない）
-    if (
-      connection.workspace &&
-      operation.scope === 'workspace' &&
-      (input.workspace_id === null || input.workspace_id === '')
-    )
-      delete input.workspace_id;
+    // 接続先がスペースを持つとき、null と空文字の space_id は省いたものとして補う（AI が空欄を埋めて渡すため。bop call は変えない）
+    if (connection.space && operation.scope === 'space' && (input.space_id === null || input.space_id === ''))
+      delete input.space_id;
     const body = await callOperation(deps, connection, operation, input);
     return { content: [{ type: 'text', text: JSON.stringify(body) }] };
   } catch (error) {

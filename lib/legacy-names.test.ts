@@ -28,8 +28,8 @@ const operationOf = (name: string, scope: string, properties: Record<string, unk
 
 const catalog = {
   operations: [
-    operationOf('lantern-ws', 'workspace', { workspace_id: { type: 'string' } }),
-    operationOf('lantern-org', 'organization'),
+    operationOf('lantern-ws', 'space', { space_id: { type: 'string' } }),
+    operationOf('lantern-org', 'team'),
     operationOf('lantern-me', 'outside'),
   ],
 };
@@ -109,17 +109,17 @@ describe('SG_URL と SG_TOKEN', () => {
 describe('SG_ORG、SG_WORKSPACE、SG_PROFILE', () => {
   const pair = { BANMEN_URL: URL_NEW, BANMEN_TOKEN: TOKEN_NEW };
 
-  test('SG_ORG は組織にならない', async () => {
+  test('SG_ORG はチームにならない', async () => {
     const result = await run(['call', 'lantern-org'], { ...pair, SG_ORG: 'kaede' });
     assert.equal(result.code, 2);
-    assert.equal(usageMessageOf(result.stderr), 'org is required');
+    assert.equal(usageMessageOf(result.stderr), 'team is required');
     assert.ok(result.calls.every((call) => !call.url.includes('/kaede/')));
   });
 
-  test('SG_WORKSPACE はワークスペースにならない', async () => {
-    const result = await run(['call', 'lantern-ws'], { ...pair, BANMEN_ORG: 'aoba', SG_WORKSPACE: 'ws-old' });
+  test('SG_WORKSPACE はスペースにならない', async () => {
+    const result = await run(['call', 'lantern-ws'], { ...pair, BANMEN_TEAM: 'aoba', SG_WORKSPACE: 'ws-old' });
     assert.equal(result.code, 2);
-    assert.equal(usageMessageOf(result.stderr), 'workspace is required');
+    assert.equal(usageMessageOf(result.stderr), 'space is required');
   });
 
   test('SG_PROFILE は接続先を選ばない', async () => {

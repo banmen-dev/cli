@@ -12,7 +12,7 @@ const TOKEN_STDIN = `bnp_${'I'.repeat(43)}`;
 const ALL_TOKENS = [TOKEN_MAIN, TOKEN_SUB, TOKEN_ENV, TOKEN_STDIN];
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
-  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $schema: 'https://json-schema.team/draft/2020-12/schema',
   type: 'object',
   properties,
   required,
@@ -25,11 +25,11 @@ const catalog = {
       name: 'task-edit',
       description: 'タスクを書き換える',
       mode: 'write',
-      scope: 'workspace',
+      scope: 'space',
       permission: 'member',
       input_schema: object(
         {
-          workspace_id: { type: 'string' },
+          space_id: { type: 'string' },
           task_id: { type: 'string' },
           title: { type: 'string' },
           points: { type: 'number' },
@@ -39,7 +39,7 @@ const catalog = {
           labels: { type: 'array', items: { type: 'string' } },
           meta: { type: 'object', properties: {} },
         },
-        ['workspace_id', 'task_id'],
+        ['space_id', 'task_id'],
       ),
       output_schema: object({ task_id: { type: 'string' } }, ['task_id']),
     },
@@ -47,8 +47,8 @@ const catalog = {
       name: 'task-get',
       description: 'タスクを返す',
       mode: 'read',
-      scope: 'organization',
-      permission: 'organization',
+      scope: 'team',
+      permission: 'team',
       input_schema: object({ task_id: { type: 'string' } }, ['task_id']),
       output_schema: object({ title: { type: 'string' } }, ['title']),
     },
@@ -62,13 +62,13 @@ const catalog = {
       output_schema: object({ account_id: { type: 'string' } }, ['account_id']),
     },
     {
-      name: 'workspace-peek',
-      description: 'ワークスペースを覗く',
+      name: 'space-peek',
+      description: 'スペースを覗く',
       mode: 'read',
-      scope: 'workspace',
+      scope: 'space',
       permission: 'member',
-      input_schema: object({ workspace_id: { type: 'string' } }, ['workspace_id']),
-      output_schema: object({ workspace_id: { type: 'string' } }, ['workspace_id']),
+      input_schema: object({ space_id: { type: 'string' } }, ['space_id']),
+      output_schema: object({ space_id: { type: 'string' } }, ['space_id']),
     },
   ],
 };
@@ -158,7 +158,7 @@ function usageError(result: { code: number; stderr: string }) {
   assert.equal(JSON.parse(result.stderr).error.code, 'usage');
 }
 
-const workspaceConfig = () => memoryStore(oneProfile({ org: 'aoba', workspace: 'ws-config' }));
+const spaceConfig = () => memoryStore(oneProfile({ team: 'aoba', space: 'ws-config' }));
 
 describe('bop call の引数の型の変換', () => {
   test('string、number、integer、boolean、null を許す項目の null を、入力の JSON Schema の型で変える', async () => {
@@ -179,11 +179,11 @@ describe('bop call の引数の型の変換', () => {
         '--due',
         'null',
       ],
-      { config: workspaceConfig() },
+      { config: spaceConfig() },
     );
     assert.equal(code, 0);
     assert.deepEqual(server.calls()[0]!.body, {
-      workspace_id: 'ws-config',
+      space_id: 'ws-config',
       task_id: 't-1',
       title: '123',
       points: 2.5,
@@ -197,12 +197,12 @@ describe('bop call の引数の型の変換', () => {
     const { code, server } = await bop(
       ['call', 'task-edit', '--task_id', 't-1', '--done', 'false', '--due', '2026-11-01'],
       {
-        config: workspaceConfig(),
+        config: spaceConfig(),
       },
     );
     assert.equal(code, 0);
     assert.deepEqual(server.calls()[0]!.body, {
-      workspace_id: 'ws-config',
+      space_id: 'ws-config',
       task_id: 't-1',
       done: false,
       due: '2026-11-01',
@@ -219,7 +219,7 @@ describe('bop call の引数の型の変換', () => {
     ['object の項目', ['--meta', 'x']],
   ] as const) {
     test(`${label}は使い方の誤り（2）で、操作を呼ばない`, async () => {
-      const result = await bop(['call', 'task-edit', '--task_id', 't-1', ...args], { config: workspaceConfig() });
+      const result = await bop(['call', 'task-edit', '--task_id', 't-1', ...args], { config: spaceConfig() });
       usageError(result);
       assert.equal(result.server.calls().length, 0);
     });
@@ -229,20 +229,20 @@ describe('bop call の引数の型の変換', () => {
     const { code, server } = await bop(
       ['call', 'task-edit', '{"task_id":"t-1","title":"古い題名"}', '--title', '新しい題名'],
       {
-        config: workspaceConfig(),
+        config: spaceConfig(),
       },
     );
     assert.equal(code, 0);
-    assert.deepEqual(server.calls()[0]!.body, { workspace_id: 'ws-config', task_id: 't-1', title: '新しい題名' });
+    assert.deepEqual(server.calls()[0]!.body, { space_id: 'ws-config', task_id: 't-1', title: '新しい題名' });
   });
 
   test('JSON の入力は object/array の項目もそのまま送る', async () => {
     const { code, server } = await bop(['call', 'task-edit', '{"task_id":"t-1","labels":["急ぎ"],"meta":{"k":1}}'], {
-      config: workspaceConfig(),
+      config: spaceConfig(),
     });
     assert.equal(code, 0);
     assert.deepEqual(server.calls()[0]!.body, {
-      workspace_id: 'ws-config',
+      space_id: 'ws-config',
       task_id: 't-1',
       labels: ['急ぎ'],
       meta: { k: 1 },
@@ -250,7 +250,7 @@ describe('bop call の引数の型の変換', () => {
   });
 
   test('壊れた JSON は 2 で、操作を呼ばない', async () => {
-    const result = await bop(['call', 'task-edit', '{"task_id":'], { config: workspaceConfig() });
+    const result = await bop(['call', 'task-edit', '{"task_id":'], { config: spaceConfig() });
     usageError(result);
     assert.equal(result.server.calls().length, 0);
   });
@@ -271,8 +271,8 @@ describe('bop call の引数の型の変換', () => {
 });
 
 describe('bop call の URL と認証', () => {
-  test('組織の外の操作は /api/<name> に POST し、Authorization: Bearer を付け、workspace_id を補わない', async () => {
-    const { code, server } = await bop(['call', 'who-am-i'], { config: workspaceConfig() });
+  test('チームの外の操作は /api/<name> に POST し、Authorization: Bearer を付け、space_id を補わない', async () => {
+    const { code, server } = await bop(['call', 'who-am-i'], { config: spaceConfig() });
     assert.equal(code, 0);
     const [call] = server.calls();
     assert.equal(call!.url, `${URL_MAIN}/api/who-am-i`);
@@ -288,14 +288,14 @@ describe('bop call の URL と認証', () => {
     assert.equal(list.authorization, `Bearer ${TOKEN_MAIN}`);
   });
 
-  test('組織の中の操作は /api/<slug>/<name>、slug は encode する', async () => {
-    const { code, server } = await bop(['call', 'task-get', '--task_id', 't-1', '--org', 'aoba kobo/x']);
+  test('チームの中の操作は /api/<slug>/<name>、slug は encode する', async () => {
+    const { code, server } = await bop(['call', 'task-get', '--task_id', 't-1', '--team', 'aoba kobo/x']);
     assert.equal(code, 0);
     assert.equal(server.calls()[0]!.url, `${URL_MAIN}/api/aoba%20kobo%2Fx/task-get`);
     assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1' });
   });
 
-  test('組織の中の操作で組織がどこにも無ければ 2 で、操作を呼ばない', async () => {
+  test('チームの中の操作でチームがどこにも無ければ 2 で、操作を呼ばない', async () => {
     const result = await bop(['call', 'task-get', '--task_id', 't-1']);
     usageError(result);
     assert.equal(result.server.calls().length, 0);
@@ -311,36 +311,36 @@ describe('bop call の URL と認証', () => {
   });
 });
 
-describe('組織とワークスペースの補い', () => {
+describe('チームとスペースの補い', () => {
   const orgOf = (url: string) => new URL(url).pathname.split('/')[2];
 
-  test('組織は --org > BANMEN_ORG > 設定', async () => {
-    const config = () => memoryStore(oneProfile({ org: 'from-config' }));
+  test('チームは --team > BANMEN_TEAM > 設定', async () => {
+    const config = () => memoryStore(oneProfile({ team: 'from-config' }));
     const viaConfig = await bop(['call', 'task-get', '--task_id', 't'], { config: config() });
     assert.equal(orgOf(viaConfig.server.calls()[0]!.url), 'from-config');
     const viaEnv = await bop(['call', 'task-get', '--task_id', 't'], {
       config: config(),
-      env: { BANMEN_ORG: 'from-env' },
+      env: { BANMEN_TEAM: 'from-env' },
     });
     assert.equal(orgOf(viaEnv.server.calls()[0]!.url), 'from-env');
-    const viaFlag = await bop(['call', 'task-get', '--task_id', 't', '--org', 'from-flag'], {
+    const viaFlag = await bop(['call', 'task-get', '--task_id', 't', '--team', 'from-flag'], {
       config: config(),
-      env: { BANMEN_ORG: 'from-env' },
+      env: { BANMEN_TEAM: 'from-env' },
     });
     assert.equal(orgOf(viaFlag.server.calls()[0]!.url), 'from-flag');
   });
 
-  test('workspace_id は 入力 > --workspace > BANMEN_WORKSPACE > 設定', async () => {
-    const workspaceOf = async (args: string[], env: Record<string, string> = {}) => {
-      const { code, server } = await bop(['call', 'workspace-peek', ...args], { config: workspaceConfig(), env });
+  test('space_id は 入力 > --space > BANMEN_SPACE > 設定', async () => {
+    const spaceOf = async (args: string[], env: Record<string, string> = {}) => {
+      const { code, server } = await bop(['call', 'space-peek', ...args], { config: spaceConfig(), env });
       assert.equal(code, 0);
-      return (server.calls()[0]!.body as { workspace_id: string }).workspace_id;
+      return (server.calls()[0]!.body as { space_id: string }).space_id;
     };
-    assert.equal(await workspaceOf([]), 'ws-config');
-    assert.equal(await workspaceOf([], { BANMEN_WORKSPACE: 'ws-env' }), 'ws-env');
-    assert.equal(await workspaceOf(['--workspace', 'ws-flag'], { BANMEN_WORKSPACE: 'ws-env' }), 'ws-flag');
-    assert.equal(await workspaceOf(['--workspace_id', 'ws-input', '--workspace', 'ws-flag']), 'ws-input');
-    assert.equal(await workspaceOf(['{"workspace_id":"ws-json"}', '--workspace', 'ws-flag']), 'ws-json');
+    assert.equal(await spaceOf([]), 'ws-config');
+    assert.equal(await spaceOf([], { BANMEN_SPACE: 'ws-env' }), 'ws-env');
+    assert.equal(await spaceOf(['--space', 'ws-flag'], { BANMEN_SPACE: 'ws-env' }), 'ws-flag');
+    assert.equal(await spaceOf(['--space_id', 'ws-input', '--space', 'ws-flag']), 'ws-input');
+    assert.equal(await spaceOf(['{"space_id":"ws-json"}', '--space', 'ws-flag']), 'ws-json');
   });
 });
 
@@ -487,8 +487,8 @@ describe('bop config', () => {
     const config = memoryStore(oneProfile());
     for (const [key, value] of [
       ['url', URL_SUB],
-      ['org', 'kaede'],
-      ['workspace', 'ws-kaede'],
+      ['team', 'kaede'],
+      ['space', 'ws-kaede'],
     ] as const) {
       assert.equal((await bop(['config', 'set', key, value, '--profile', 'work'], { config })).code, 0);
     }
@@ -496,8 +496,8 @@ describe('bop config', () => {
     assert.deepEqual(config.current()!.profiles.work, {
       url: URL_SUB,
       token: TOKEN_STDIN,
-      org: 'kaede',
-      workspace: 'ws-kaede',
+      team: 'kaede',
+      space: 'ws-kaede',
     });
     assert.deepEqual(config.current()!.profiles.main, oneProfile().profiles.main);
   });
@@ -510,7 +510,7 @@ describe('bop config', () => {
 
   test('config show はトークンを伏せ、ほかの値は見せる', async () => {
     const { code, stdout } = await bop(['config', 'show'], {
-      config: memoryStore(oneProfile({ org: 'aoba', workspace: 'ws-aoba' })),
+      config: memoryStore(oneProfile({ team: 'aoba', space: 'ws-aoba' })),
     });
     assert.equal(code, 0);
     assert.ok(stdout.includes(URL_MAIN), stdout);
@@ -541,7 +541,7 @@ describe('bop ops', () => {
     const { code, stdout } = await bop(['ops', 'task-edit']);
     assert.equal(code, 0);
     assert.ok(stdout.includes('タスクを書き換える'), stdout);
-    for (const key of ['workspace_id', 'task_id', 'points', 'due']) assert.ok(stdout.includes(key), key);
+    for (const key of ['space_id', 'task_id', 'points', 'due']) assert.ok(stdout.includes(key), key);
   });
 
   test('無い操作名は 2', async () => {
