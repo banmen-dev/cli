@@ -400,15 +400,13 @@ async function personalUserId(deps: CliDeps, connection: Connection): Promise<st
     !isRecord(body) ||
     !Array.isArray(body.teams) ||
     !Array.isArray(body.failed_teams) ||
-    !Number.isSafeInteger(body.omitted_teams)
+    !body.failed_teams.every((team) => isRecord(team) && typeof team.slug === 'string' && team.slug !== 'me')
   )
     throw invalid();
 
   let id: string | undefined;
-  let ambiguous = body.omitted_teams !== 0;
   for (const row of body.teams) {
     if (!isRecord(row) || !isRecord(row.team) || typeof row.team.slug !== 'string') throw invalid();
-    if (row.team.slug === '~me') ambiguous = true;
     if (row.team.slug !== 'me') continue;
     if (
       row.team.kind !== 'personal' ||
@@ -418,13 +416,6 @@ async function personalUserId(deps: CliDeps, connection: Connection): Promise<st
     )
       throw invalid();
     id = row.me_id;
-  }
-  for (const team of body.failed_teams) {
-    if (!isRecord(team) || typeof team.slug !== 'string' || team.slug === 'me') throw invalid();
-    if (team.slug === '~me') ambiguous = true;
-  }
-  if (ambiguous && connection.team === 'me') {
-    throw usage('ambiguous team: use --team /me for personal or --team ~me for the former shared team');
   }
   if (id === undefined) throw usage('no personal team is available for this account');
   return id;
@@ -443,7 +434,9 @@ export async function callOperation(
     input.space_id = connection.space;
   }
   const team = operation.scope === 'outside' ? undefined : connection.team;
-  const personal = team === 'me' || team === '/me';
+  // 退会や停止で以前の共有チームが一覧から消えても、旧設定の me を個人用へ向けない。
+  if (team === 'me') throw usage('use --team /me for personal or --team ~me for the former shared team');
+  const personal = team === '/me';
   const userId = personal ? await personalUserId(deps, connection) : undefined;
   const path =
     team === undefined

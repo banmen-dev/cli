@@ -10,7 +10,7 @@ const spaces = { teams: [shared, personal], failed_teams: [], omitted_teams: 0 }
 
 function setup(lookup = () => Response.json(spaces)) {
   const calls: { path: string; user: string | null; body: unknown }[] = [];
-  const connection = { url: 'https://guild.example', token: 'fixture-token', team: 'me', space: 'space-1' };
+  const connection = { url: 'https://guild.example', token: 'fixture-token', team: '/me', space: 'space-1' };
   let stderr = '';
   const deps: CliDeps = {
     env: {},
@@ -40,7 +40,7 @@ function setup(lookup = () => Response.json(spaces)) {
   return { deps, connection, calls, error: () => stderr };
 }
 
-test('call の既定の me は読み書きとも個人用の本人 ID を付け、スペースを補う', async () => {
+test('call の既定の /me は読み書きとも個人用の本人 ID を付け、スペースを補う', async () => {
   const { deps, calls } = setup();
   assert.equal(await main(['call', 'read'], deps), 0);
   assert.equal(await main(['call', 'edit', '{"title":"test"}'], deps), 0);
@@ -80,13 +80,15 @@ test('アカウント操作の me と共有チームには照合もヘッダー�
   );
 });
 
-test('旧共有チームや省略があるときは me のまま実行せず、/me の明示で個人用を操作できる', async () => {
+test('旧共有チームが一覧から消えても me では個人用に送らず、/me を明示すれば操作できる', async () => {
   for (const body of [
+    spaces,
     { ...spaces, teams: [personal, legacy] },
     { ...spaces, failed_teams: [legacy.team] },
     { ...spaces, omitted_teams: 1 },
   ]) {
     const { deps, calls, error, connection } = setup(() => Response.json(body));
+    connection.team = 'me';
     assert.equal(await main(['call', 'edit'], deps), 2);
     assert.match(error(), /~me/);
     assert.equal((await callTool(deps, connection, 'read', {})).isError, true);
