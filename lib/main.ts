@@ -389,6 +389,47 @@ async function callCommand(args: string[], deps: CliDeps): Promise<number> {
   return 0;
 }
 
+// 旧共有チームの設定で個人用を操作しないよう、同じ接続先・トークンで対象を確かめる。
+// MCP も含め、別の呼び出しの本人 ID を再利用しない。
+async function personalUserId(deps: CliDeps, connection: Connection): Promise<string> {
+  const response = await request(deps, connection, '/api/my-spaces', {});
+  if (!response.ok) throw await apiError(response);
+  const body = await jsonOf(response);
+  const invalid = () => new CliError('invalid_response', 'cannot identify the personal team from my-spaces');
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.teams) ||
+    !Array.isArray(body.failed_teams) ||
+    !Number.isSafeInteger(body.omitted_teams)
+  )
+    throw invalid();
+
+  let id: string | undefined;
+  let ambiguous = body.omitted_teams !== 0;
+  for (const row of body.teams) {
+    if (!isRecord(row) || !isRecord(row.team) || typeof row.team.slug !== 'string') throw invalid();
+    if (row.team.slug === '~me') ambiguous = true;
+    if (row.team.slug !== 'me') continue;
+    if (
+      row.team.kind !== 'personal' ||
+      id !== undefined ||
+      typeof row.me_id !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(row.me_id)
+    )
+      throw invalid();
+    id = row.me_id;
+  }
+  for (const team of body.failed_teams) {
+    if (!isRecord(team) || typeof team.slug !== 'string' || team.slug === 'me') throw invalid();
+    if (team.slug === '~me') ambiguous = true;
+  }
+  if (ambiguous && connection.team === 'me') {
+    throw usage('ambiguous team: use --team /me for personal or --team ~me for the former shared team');
+  }
+  if (id === undefined) throw usage('no personal team is available for this account');
+  return id;
+}
+
 // 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。bop call と bop mcp が共通に使う。input は書き換える
 export async function callOperation(
   deps: CliDeps,
@@ -401,11 +442,14 @@ export async function callOperation(
     if (!connection.space) throw usage('space is required');
     input.space_id = connection.space;
   }
+  const team = operation.scope === 'outside' ? undefined : connection.team;
+  const personal = team === 'me' || team === '/me';
+  const userId = personal ? await personalUserId(deps, connection) : undefined;
   const path =
-    operation.scope === 'outside'
+    team === undefined
       ? `/api/${operation.name}`
-      : `/api/${encodeURIComponent(connection.team!)}/${operation.name}`;
-  const response = await request(deps, connection, path, input);
+      : `/api/${personal ? 'me' : encodeURIComponent(team)}/${operation.name}`;
+  const response = await request(deps, connection, path, input, userId);
   if (!response.ok) throw await apiError(response);
   return await jsonOf(response);
 }
@@ -471,11 +515,21 @@ function valueOf(raw: string, schema: JsonSchema | undefined): unknown {
 }
 
 // リダイレクトは追わない（Authorization を別のサーバーへ送らない）。Workers の実行環境は 'error' を投げるので 'manual' にし、3xx は !ok として扱う
-export async function request(deps: CliDeps, connection: Connection, path: string, body: unknown): Promise<Response> {
+export async function request(
+  deps: CliDeps,
+  connection: Connection,
+  path: string,
+  body: unknown,
+  personalUser?: string,
+): Promise<Response> {
   try {
     return await deps.fetch(`${connection.url}${path}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${connection.token}`,
+        'Content-Type': 'application/json',
+        ...(personalUser === undefined ? {} : { 'X-Personal-User': personalUser }),
+      },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       redirect: 'manual',
