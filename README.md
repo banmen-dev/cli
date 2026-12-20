@@ -83,13 +83,27 @@ bop call task-get --task_id <ID>
 - 引数の型は、項目の Schema の `type`、`const`、`enum`、`anyOf`、`oneOf` を辿って決める（null を許す項目は `null` で null）。数は10進の書き方だけを受け、整数は安全な範囲に限る。変えられない値は、string を許す項目なら文字列のまま送り、許さなければ使い方の誤り
 - `allOf` と `$ref` は辿らないので、その項目は JSON で渡す。同じ `--<項目>` を2回渡すのも使い方の誤り
 
+### 個人用を使う
+
+個人用を指定するには、`bop call` と `bop mcp` のどちらでも `--team /me` を使う。設定の `team` や環境変数 `BANMEN_TEAM` にも `/me` を指定できる。
+
+```bash
+bop call team --team /me
+bop call delegatee-list --team /me
+bop mcp --team /me
+```
+
+- 個人用の操作を呼ぶたびに、同じ接続先とトークンで `my-spaces` を読み、個人用（`team.kind` が `personal`、`team.slug` が `me`）の `me_id` を `X-Personal-User` に付ける。本人 ID の入力や保存は不要。本人を特定できなければ操作を送らない。MCP の書き込みには従来どおり `--allow-write` と書き込み可能なトークンが必要。
+- 以前 `me` を使っていた共有チームには `--team ~me` を指定する。古い設定のまま個人用に読み書きするのを防ぐため、`--team me` や設定に残っている `me` ではチーム内の操作を送らない。旧共有チームを退会した後や、チームが停止している場合も同じ。
+- アカウント自身の情報を取得する `bop call me` はチームの指定に関係なく呼べる。
+
 ### 出力と終了コード
 
 | 結果 | 出力 | 終了コード |
 | --- | --- | --- |
 | 成功 | 標準出力に JSON | 0 |
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error"}` | 1 |
-| 使い方の誤り（サーバーへ送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
+| 使い方の誤り（対象の操作を送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
 誤りの `message` と `install.sh` の案内は英語で出す。呼び手は `code` と終了コードで分岐する（`message` の文は変わりうる）。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す。

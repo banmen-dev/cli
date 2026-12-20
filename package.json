@@ -1,6 +1,6 @@
 {
   "name": "@banmen-dev/cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Banmen を操作するコマンドラインのクライアント bop",
   "license": "MIT",
   "private": true,
