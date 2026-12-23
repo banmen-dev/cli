@@ -102,13 +102,29 @@ bop mcp --team /me
 | 結果 | 出力 | 終了コード |
 | --- | --- | --- |
 | 成功 | 標準出力に JSON | 0 |
-| API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error"}` | 1 |
+| API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error", "cf_ray"}`（下の「エラーの原因を追う」） | 1 |
 | 使い方の誤り（対象の操作を送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
 誤りの `message` と `install.sh` の案内は英語で出す。呼び手は `code` と終了コードで分岐する（`message` の文は変わりうる）。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す。
 
 どの出力にもトークンと設定の中身を出さない。
+
+#### エラーの原因を追う
+
+API のエラーには、応答に Cloudflare の番号（`cf-ray` ヘッダー）があれば `cf_ray` として添える。`bop mcp` の道具のエラーも同じ。
+
+```json
+{ "status": 502, "cf_ray": "a6e9842a6f441b53-EWR" }
+```
+
+| `error` | `cf_ray` | 返したところ |
+| --- | --- | --- |
+| ある | ある | Banmen のサーバー。Workers Logs の `requestId` を、`cf_ray` の `-` より前の部分で探す |
+| 無い | ある | Banmen のサーバーの外。Cloudflare か、その手前で応答を変えたもの。`cf_ray` の値で Cloudflare に問い合わせる |
+| 無い | 無い | Cloudflare に届く前。手元と Cloudflare の間のプロキシなど |
+
+書き込みの操作が 5xx で終わったときは、書き込まれていることもある。読んで確かめてからやり直す。
 
 ### mcp
 
