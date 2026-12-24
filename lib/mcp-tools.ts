@@ -119,7 +119,7 @@ export async function listTools(deps: CliDeps, connection: Connection, options: 
     .map((operation) => toolOf(operation, connection));
 }
 
-// 失敗は isError の結果にして返す（投げない）。API のエラーは {"status", "error"} の JSON、そのほかは {"error": {"code", "message"}}。
+// 失敗は isError の結果にして返す（投げない）。API のエラーは {"status", "error", "cf_ray"} の JSON（cf_ray は応答にあるときだけ）、そのほかは {"error": {"code", "message"}}。
 // 一覧に無い操作（無い操作と、このトークンでは呼べない操作）は、呼ぶ前に断る
 export async function callTool(
   deps: CliDeps,

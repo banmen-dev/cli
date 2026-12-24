@@ -402,6 +402,31 @@ describe('変異で生き残った箇所', () => {
     assert.deepEqual(JSON.parse(result.stderr), { status: 401, error: { code: 'unauthorized' } });
   });
 
+  const failWith = (body: string, headers: Record<string, string>) =>
+    bop(['call', 'lantern-set'], { handler: () => new Response(body, { status: 502, headers }) });
+
+  test('JSON でない 502 でも、Cloudflare の番号を cf_ray に出す', async () => {
+    const result = await failWith('<html>Bad gateway</html>', { 'CF-Ray': 'a6e9842a6f441b53-EWR' });
+    assert.equal(result.code, 1);
+    assert.deepEqual(JSON.parse(result.stderr), { status: 502, cf_ray: 'a6e9842a6f441b53-EWR' });
+  });
+
+  test('サーバーのエラーの code と cf_ray を並べて出す', async () => {
+    const result = await failWith('{"error":{"code":"internal"}}', { 'CF-Ray': 'a6e9842a6f441b53' });
+    assert.deepEqual(JSON.parse(result.stderr), {
+      status: 502,
+      error: { code: 'internal' },
+      cf_ray: 'a6e9842a6f441b53',
+    });
+  });
+
+  for (const ray of [undefined, '', TOKEN_A, `a6e9842a6f441b53-EWR ${TOKEN_A}`]) {
+    test(`cf-ray が無いか形が違えば cf_ray を出さない（${ray === undefined ? '無し' : ray.length + '字'}）`, async () => {
+      const result = await failWith('', ray === undefined ? {} : { 'CF-Ray': ray });
+      assert.deepEqual(JSON.parse(result.stderr), { status: 502 });
+    });
+  }
+
   test('壊れた設定ファイルへの config set は 2 で、設定を変えない', async () => {
     let writes = 0;
     const config: ConfigStore = {

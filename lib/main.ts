@@ -533,6 +533,11 @@ export async function request(
   }
 }
 
+// Cloudflare が応答に付ける番号（例 a6e9842a6f441b53-EWR）。サーバーのログと突き合わせる手がかりにする。
+// 形の合わない値は出さない（ヘッダーに写ったトークンなどを出力に混ぜないため）
+const CF_RAY = /^[0-9a-f]{16}(-[A-Z]{3})?$/;
+
+// cf_ray が無いのは、応答が Cloudflare を通っていないとき（途中のプロキシが返した、手元のサーバー）か、番号の形が違うとき
 export async function apiError(response: Response): Promise<ApiCliError> {
   let error: unknown;
   try {
@@ -540,5 +545,8 @@ export async function apiError(response: Response): Promise<ApiCliError> {
   } catch {
     error = undefined;
   }
-  return new ApiCliError(JSON.stringify({ status: response.status, error }));
+  const ray = response.headers.get('cf-ray');
+  return new ApiCliError(
+    JSON.stringify({ status: response.status, error, cf_ray: ray !== null && CF_RAY.test(ray) ? ray : undefined }),
+  );
 }
