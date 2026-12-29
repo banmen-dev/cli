@@ -3,9 +3,11 @@
 import {
   callOperation,
   catalogFor,
+  prepareCall,
   reportOf,
   usage,
   UNLISTED_OPERATION,
+  type CallableOperation,
   type CatalogOperation,
   type CliDeps,
   type Connection,
@@ -109,10 +111,10 @@ function toolOf(operation: CatalogOperation, connection: Connection): McpTool {
 // 付けても、読み取りのトークンでは書き込みの操作が一覧に来ない（サーバーがトークンで絞る）ので、書き込みの道具は出ない
 export type McpOptions = { allowWrite?: boolean };
 // フィードバックの操作（feedback-submit）は、だれでも読める Banmen の開発のリポジトリへ文を送るので、道具に出さない。人が明示して送る。
-const visible = (operation: CatalogOperation, options: McpOptions) =>
+const visible = (operation: CallableOperation, options: McpOptions) =>
   operation.name !== 'feedback-submit' && (options.allowWrite === true || operation.mode === 'read');
 
-// tools/list のたびに操作の一覧を取る（キャッシュしない）。取れないときは ApiCliError か CliError を投げる
+// tools/list のたびに操作の一覧をサーバーから取る（控えを使わない。説明が要り、足された操作をすぐ出すため）。取れないときは ApiCliError か CliError を投げる
 export async function listTools(deps: CliDeps, connection: Connection, options: McpOptions = {}): Promise<McpTool[]> {
   return (await catalogFor(deps, connection))
     .filter((operation) => visible(operation, options))
@@ -120,7 +122,7 @@ export async function listTools(deps: CliDeps, connection: Connection, options: 
 }
 
 // 失敗は isError の結果にして返す（投げない）。API のエラーは {"status", "error", "cf_ray"} の JSON（cf_ray は応答にあるときだけ）、そのほかは {"error": {"code", "message"}}。
-// 一覧に無い操作（無い操作と、このトークンでは呼べない操作）は、呼ぶ前に断る
+// 一覧に無い操作（無い操作と、このトークンでは呼べない操作）は、呼ぶ前に断る。一覧は控えがあればそれを使う
 export async function callTool(
   deps: CliDeps,
   connection: Connection,
@@ -130,15 +132,16 @@ export async function callTool(
 ): Promise<McpToolResult> {
   try {
     // 一覧に出さない操作は、無い操作と同じ使い方の誤りで断る
-    const operation = (await catalogFor(deps, connection))
-      .filter((item) => visible(item, options))
-      .find((item) => item.name === name);
-    if (!operation) throw usage(UNLISTED_OPERATION);
+    const { prepared: operation, catalogVersion } = await prepareCall(deps, connection, (catalog) => {
+      const found = catalog.find((item) => item.name === name && visible(item, options));
+      if (!found) throw usage(UNLISTED_OPERATION);
+      return found;
+    });
     const input = { ...args };
     // 接続先がスペースを持つとき、null と空文字の space_id は省いたものとして補う（AI が空欄を埋めて渡すため。bop call は変えない）
     if (connection.space && operation.scope === 'space' && (input.space_id === null || input.space_id === ''))
       delete input.space_id;
-    const body = await callOperation(deps, connection, operation, input);
+    const body = await callOperation(deps, connection, operation, input, catalogVersion);
     return { content: [{ type: 'text', text: JSON.stringify(body) }] };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: reportOf(error).text }] };

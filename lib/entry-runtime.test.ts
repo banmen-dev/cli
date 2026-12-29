@@ -2,7 +2,7 @@
 // Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと bunfig.toml を読む。読まれると接続先とトークンが差し替わる
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -204,4 +204,34 @@ describe('--version', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+describe('操作の一覧の控えの置き場所', () => {
+  for (const [label, xdg, expected] of [
+    ['XDG_CACHE_HOME が無ければ HOME の .cache', undefined, ['home', '.cache']],
+    ['相対パスの XDG_CACHE_HOME は使わない', 'relative', ['home', '.cache']],
+    ['絶対パスの XDG_CACHE_HOME', 'absolute', ['cache']],
+  ] as const) {
+    test(`${label} に置き、次の起動で使う`, async () => {
+      const { root, env, cwd } = setup();
+      try {
+        homeReply = () => ({
+          status: 200,
+          headers: { 'X-Banmen-Version': 'v1.0.0' },
+          body: JSON.stringify(catalog),
+        });
+        const cacheEnv: Record<string, string> =
+          xdg === undefined ? env : { ...env, XDG_CACHE_HOME: xdg === 'absolute' ? join(root, 'cache') : 'cache' };
+        for (let i = 0; i < 2; i++) assert.equal((await bop(['call', 'lantern-get'], cacheEnv, cwd)).code, 0);
+        assert.deepEqual(
+          homeHits.map((hit) => hit.path),
+          ['/api/operation-list', '/api/lantern-get', '/api/lantern-get'],
+        );
+        assert.equal(readdirSync(join(root, ...expected, 'banmen', 'operations')).length, 1);
+        assert.deepEqual(readdirSync(cwd), []);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
 });

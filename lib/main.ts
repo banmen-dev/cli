@@ -11,6 +11,14 @@ export type ConfigStore = {
   write(config: Config): Promise<void>;
 };
 
+// 操作の一覧の控えの置き場所。key はファイル名に使える16進の文字列。text にトークンは入らない。
+// read は、無いか古いものに undefined を返す
+export type CatalogStore = {
+  read(key: string): Promise<string | undefined>;
+  write(key: string, text: string): Promise<void>;
+  remove(key: string): Promise<void>;
+};
+
 export type CliDeps = {
   fetch: typeof fetch;
   env: Record<string, string | undefined>;
@@ -21,6 +29,8 @@ export type CliDeps = {
   // bop licenses が出す同梱物のライセンスの表記。単体バイナリだけが持ち、無いときは undefined を返す。
   // Banmen のサーバーのテストが組む deps には無くてよい
   notice?: () => Promise<string | undefined>;
+  // 無ければ一覧を覚えず、呼ぶたびに取る（Banmen のサーバーのテストが組む deps には無くてよい）
+  catalogStore?: CatalogStore;
 };
 
 // 終了コード: API のエラーと応答の誤りは 1、使い方の誤りは 2、fetch が投げたときは 3
@@ -68,6 +78,8 @@ export type CatalogOperation = {
   input_schema: JsonSchema;
   output_schema: JsonSchema;
 };
+// 操作を呼ぶのに要る項目。控えにはこれだけを置く（説明と出力の Schema は大きく、呼ぶのには要らない）
+export type CallableOperation = Pick<CatalogOperation, 'name' | 'mode' | 'scope' | 'input_schema'>;
 export type JsonSchema = {
   type?: string | string[];
   properties?: Record<string, JsonSchema>;
@@ -266,6 +278,83 @@ function isCatalog(body: unknown): body is { operations: Record<string, unknown>
   );
 }
 
+// 控えは、応答の X-Banmen-Version が Release の版（vX.Y.Z）のときだけ作る。操作の一覧はサーバーの版が変わらない限り同じ。
+// 手元のサーバーの版は dev のままで、操作を足しても変わらないので覚えない
+const VERSION_HEADER = 'X-Banmen-Version';
+const RELEASE_VERSION = /^v\d+\.\d+\.\d+$/;
+
+// 一覧は接続先とトークン（範囲で絞られる）で変わる。トークンそのものは残さず、ハッシュだけを鍵にする
+async function catalogKey(connection: Connection): Promise<string> {
+  const bytes = new TextEncoder().encode(`${connection.url}\n${connection.token}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const knownOperations = <T extends { scope: string }>(operations: readonly T[]) =>
+  operations.filter((item) => SCOPES.includes(item.scope));
+
+type RememberedCatalog = { version: string; operations: CallableOperation[] };
+
+// 控えが無い、読めない、形が違うときは undefined（取り直せば済むので、誤りにしない）
+async function rememberedCatalog(deps: CliDeps, connection: Connection): Promise<RememberedCatalog | undefined> {
+  if (!deps.catalogStore) return undefined;
+  try {
+    const text = await deps.catalogStore.read(await catalogKey(connection));
+    if (text === undefined) return undefined;
+    const body: unknown = JSON.parse(text);
+    if (!isCatalog(body)) return undefined;
+    const { version, operations } = body as { version?: unknown; operations: unknown[] };
+    if (typeof version !== 'string') return undefined;
+    return { version, operations: knownOperations(operations as CallableOperation[]) };
+  } catch {
+    return undefined;
+  }
+}
+
+// 控えの読み書きの失敗は、呼び出しの結果を変えない（書けない場所でも bop は動く）
+async function rememberCatalog(
+  deps: CliDeps,
+  connection: Connection,
+  version: string | null,
+  operations: readonly Record<string, unknown>[],
+): Promise<void> {
+  if (!deps.catalogStore || version === null || !RELEASE_VERSION.test(version)) return;
+  const slim = operations.map(({ name, mode, scope, input_schema }) => ({ name, mode, scope, input_schema }));
+  try {
+    await deps.catalogStore.write(await catalogKey(connection), JSON.stringify({ version, operations: slim }));
+  } catch {
+    // 次も取り直すだけ
+  }
+}
+
+async function forgetCatalog(deps: CliDeps, connection: Connection): Promise<void> {
+  try {
+    await deps.catalogStore?.remove(await catalogKey(connection));
+  } catch {
+    // 消せなくても、期限で使われなくなる
+  }
+}
+
+// 一覧から操作を選んで入力を作る（prepare）。控えがあれば先に控えで試し、使い方の誤りになったら一覧を取り直してもう一度試す
+// （サーバーに足されたばかりの操作や項目を、古い控えで断らないため）。prepare は2回呼ばれうるので、外の値を書き換えない。
+// catalogVersion は控えを使ったときの、その控えの版。callOperation に渡す
+export async function prepareCall<T>(
+  deps: CliDeps,
+  connection: Connection,
+  prepare: (operations: readonly CallableOperation[]) => T,
+): Promise<{ prepared: T; catalogVersion?: string }> {
+  const remembered = await rememberedCatalog(deps, connection);
+  if (remembered) {
+    try {
+      return { prepared: prepare(remembered.operations), catalogVersion: remembered.version };
+    } catch (error) {
+      if (!(error instanceof CliError) || error.code !== 'usage') throw error;
+    }
+  }
+  return { prepared: prepare(await catalogFor(deps, connection)) };
+}
+
+// いつもサーバーから取り、控えを書き直す。
 // 配布した bop は、サーバーが後から足した範囲（scope）を知らない。知らない範囲の操作だけを一覧から外し、残りは使えるようにする。
 // 外した操作は一覧に無い操作と同じ扱いになる（呼び先のパスを決められないので、outside などに読み替えて送らない）
 export async function catalogFor(deps: CliDeps, connection: Connection): Promise<CatalogOperation[]> {
@@ -273,7 +362,8 @@ export async function catalogFor(deps: CliDeps, connection: Connection): Promise
   if (!response.ok) throw await apiError(response);
   const body = await jsonOf(response);
   if (!isCatalog(body)) throw new CliError('invalid_response', 'the operation list response has an invalid shape');
-  return body.operations.filter((item) => SCOPES.includes(item.scope as string)) as CatalogOperation[];
+  await rememberCatalog(deps, connection, response.headers.get(VERSION_HEADER), body.operations);
+  return knownOperations(body.operations as unknown as CatalogOperation[]);
 }
 
 // 設定もトークンも読まず、何も送らない（--version と同じ）
@@ -377,15 +467,19 @@ async function callCommand(args: string[], deps: CliDeps): Promise<number> {
   // つながる前に確かめられる誤りは、サーバーに問い合わせる前に 2 にする
   const input = parseInput(positional[0]);
   const connection = await connectionOf(options, deps);
-  const catalog = await catalogFor(deps, connection);
-  const operation = catalog.find((item) => item.name === name);
-  if (!operation) throw usage(UNLISTED_OPERATION);
-  for (let i = 0; i < options.extra.length; i += 2) {
-    const key = options.extra[i]!;
-    const value = options.extra[i + 1]!;
-    input[key] = valueOf(value, propertySchema(operation.input_schema, key));
-  }
-  deps.stdout(JSON.stringify(await callOperation(deps, connection, operation, input), null, 2) + '\n');
+  const { prepared, catalogVersion } = await prepareCall(deps, connection, (catalog) => {
+    const operation = catalog.find((item) => item.name === name);
+    if (!operation) throw usage(UNLISTED_OPERATION);
+    const filled = { ...input };
+    for (let i = 0; i < options.extra.length; i += 2) {
+      const key = options.extra[i]!;
+      const value = options.extra[i + 1]!;
+      filled[key] = valueOf(value, propertySchema(operation.input_schema, key));
+    }
+    return { operation, input: filled };
+  });
+  const body = await callOperation(deps, connection, prepared.operation, prepared.input, catalogVersion);
+  deps.stdout(JSON.stringify(body, null, 2) + '\n');
   return 0;
 }
 
@@ -421,12 +515,15 @@ async function personalUserId(deps: CliDeps, connection: Connection): Promise<st
   return id;
 }
 
-// 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。bop call と bop mcp が共通に使う。input は書き換える
+// 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。bop call と bop mcp が共通に使う。input は書き換える。
+// catalogVersion（操作を選んだ控えの版）と応答の版が違えば、控えを消す。次の呼び出しは一覧を取り直す。
+// 送った操作は自動では送り直さない（書き込みを2回しないため）
 export async function callOperation(
   deps: CliDeps,
   connection: Connection,
-  operation: CatalogOperation,
+  operation: CallableOperation,
   input: Record<string, unknown>,
+  catalogVersion?: string,
 ): Promise<unknown> {
   if (operation.scope !== 'outside' && !connection.team) throw usage('team is required');
   if (operation.scope === 'space' && input.space_id === undefined) {
@@ -443,6 +540,10 @@ export async function callOperation(
       ? `/api/${operation.name}`
       : `/api/${personal ? 'me' : encodeURIComponent(team)}/${operation.name}`;
   const response = await request(deps, connection, path, input, userId);
+  const version = response.headers.get(VERSION_HEADER);
+  // 版の無い応答は Banmen の外（途中のプロキシなど）が返したもので、控えが古いとは言えない
+  if (catalogVersion !== undefined && version !== null && version !== catalogVersion)
+    await forgetCatalog(deps, connection);
   if (!response.ok) throw await apiError(response);
   return await jsonOf(response);
 }
