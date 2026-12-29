@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
+import { fileCatalogStore } from './lib/catalog-file.ts';
 import { fileConfigStore } from './lib/config-file.ts';
 import { CliError, main, reportOf, type CliDeps } from './lib/main.ts';
 
@@ -18,9 +19,11 @@ if (verboseFetch && verboseFetch !== '0' && verboseFetch !== 'false') {
   process.exit(report.exitCode);
 }
 
-// XDG の仕様: XDG_CONFIG_HOME は絶対パスのときだけ使う。空や相対パスは未設定と同じ
-const xdgConfigHome = process.env.XDG_CONFIG_HOME;
-const configHome = xdgConfigHome && isAbsolute(xdgConfigHome) ? xdgConfigHome : `${homedir()}/.config`;
+// XDG の仕様: XDG_CONFIG_HOME と XDG_CACHE_HOME は絶対パスのときだけ使う。空や相対パスは未設定と同じ
+const xdgHome = (value: string | undefined, fallback: string) =>
+  value && isAbsolute(value) ? value : `${homedir()}/${fallback}`;
+const configHome = xdgHome(process.env.XDG_CONFIG_HOME, '.config');
+const cacheHome = xdgHome(process.env.XDG_CACHE_HOME, '.cache');
 // 置き場所はコマンド名（bop）ではなくサービスの名前（banmen）にする。設定はサービスに結びつく
 const config = fileConfigStore(`${configHome}/banmen/config.json`);
 const argv = process.argv.slice(2);
@@ -49,6 +52,7 @@ const deps: CliDeps = {
   },
   config,
   notice: embeddedNotice,
+  catalogStore: fileCatalogStore(`${cacheHome}/banmen/operations`),
 };
 if (argv[0] === 'mcp') {
   // SDK は bop mcp のときだけ読む（ほかのコマンドの起動を遅くしない）

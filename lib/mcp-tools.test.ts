@@ -132,7 +132,7 @@ describe('listTools', () => {
     assert.ok(!('oneOf' in pick.inputSchema));
   });
 
-  test('tools/list のたびに一覧を取る（キャッシュしない）', async () => {
+  test('tools/list のたびに一覧を取る', async () => {
     const server = fakeServer();
     const deps = depsOf(server);
     await listTools(deps, connectionOf());
