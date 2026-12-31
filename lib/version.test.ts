@@ -1,4 +1,4 @@
-// bop --version と、版の置き場所が package.json と食い違わないこと
+// banmen --version と、版の置き場所が package.json と食い違わないこと
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { VERSION } from './version.ts';
 
 // version.ts が版を直書きせず package.json から読むことを、別の版の package.json の隣に写して確かめる
 test('lib/version.ts は隣の package.json の version を読む（直書きしない）', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'bop-version-'));
+  const dir = await mkdtemp(join(tmpdir(), 'banmen-version-'));
   try {
     await mkdir(join(dir, 'lib'));
     await copyFile(new URL('./version.ts', import.meta.url), join(dir, 'lib', 'version.ts'));
@@ -52,13 +52,13 @@ test('lib/version.ts の版は package.json の version と同じ', async () => 
 });
 
 for (const flag of ['--version', '-v']) {
-  test(`bop ${flag} は設定もトークンも無いまま版を1行出して 0 で、どこにも送らない`, async () => {
+  test(`banmen ${flag} は設定もトークンも無いまま版を1行出して 0 で、どこにも送らない`, async () => {
     const w = world();
     assert.equal(await main([flag], w.deps), 0);
     assert.deepEqual(w.output(), { stdout: `${VERSION}\n`, stderr: '', fetched: false });
   });
 
-  test(`bop ${flag} に余分な引数があれば使い方の誤り`, async () => {
+  test(`banmen ${flag} に余分な引数があれば使い方の誤り`, async () => {
     const w = world();
     assert.equal(await main([flag, 'ops'], w.deps), 2);
     assert.equal(JSON.parse(w.output().stderr).error.code, 'usage');

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { homedir } from 'node:os';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import { fileCatalogStore } from './lib/catalog-file.ts';
 import { fileConfigStore } from './lib/config-file.ts';
 import { CliError, helpPageOf, main, reportOf, type CliDeps } from './lib/main.ts';
-import { claimCheck, installedBop } from './lib/update-files.ts';
+import { claimCheck, installedBinary } from './lib/update-files.ts';
 import { runUninstall } from './lib/uninstall.ts';
-import { runUpdate, withUpdateNotice, type UpdateDeps } from './lib/update.ts';
+import { oldNameNotice, runUpdate, withUpdateNotice, type UpdateDeps } from './lib/update.ts';
 import { terminalOf } from './lib/view.ts';
 
 // 単体バイナリの中の Bun は、BUN_CONFIG_VERBOSE_FETCH があると要求のヘッダー（Authorization のトークン）を標準エラーに出す。
@@ -28,16 +28,16 @@ const xdgHome = (value: string | undefined, fallback: string) =>
   value && isAbsolute(value) ? value : `${homedir()}/${fallback}`;
 const configHome = xdgHome(process.env.XDG_CONFIG_HOME, '.config');
 const cacheHome = xdgHome(process.env.XDG_CACHE_HOME, '.cache');
-// 置き場所はコマンド名（bop）ではなくサービスの名前（banmen）にする。設定はサービスに結びつく
+// 置き場所は、コマンド名が bop だったとき（0.8.0 まで）から変えない。入れ替えても設定とトークンがそのまま使える
 const configPath = `${configHome}/banmen/config.json`;
-// 控え。どれも、下の bop uninstall の caches に並べて消す
+// 控え。どれも、下の banmen uninstall の caches に並べて消す
 const catalogDir = `${cacheHome}/banmen/operations`;
 const updateCheckPath = `${cacheHome}/banmen/update-check`;
 const argv = process.argv.slice(2);
 
 // scripts/build.ts がコンパイルの前に置く notice.generated.md を、text の import でバイナリに埋め込む。
 // Node はこの import を読めず、ファイルも git に無いので、ソースから動かしたときは undefined になる。
-// bop licenses のときだけ読む（ほかのコマンドの起動を遅くしない）
+// banmen licenses のときだけ読む（ほかのコマンドの起動を遅くしない）
 async function embeddedNotice(): Promise<string | undefined> {
   try {
     return (await import('./notice.generated.md', { with: { type: 'text' } })).default;
@@ -67,21 +67,21 @@ const updateDeps: UpdateDeps = {
   env: process.env,
   stdout: deps.stdout,
   stderr: deps.stderr,
-  installed: installedBop(process.execPath, process.env),
+  installed: installedBinary(process.execPath, process.env),
   interactive: Boolean(process.stdout.isTTY && process.stderr.isTTY),
   claimCheck: () => claimCheck(updateCheckPath),
 };
 const wantsPage = helpPageOf(argv) !== undefined;
 const runsMcp = argv[0] === 'mcp' && !wantsPage;
-// bop ops | head のように、読み手が先に閉じた標準出力へ書くと EPIPE になる。スタックトレースを出さず静かに終わる
-// （送った操作の結果は、出力の前に決まっている）。bop mcp は mcp-server.ts が自分で閉じる
+// banmen ops | head のように、読み手が先に閉じた標準出力へ書くと EPIPE になる。スタックトレースを出さず静かに終わる
+// （送った操作の結果は、出力の前に決まっている）。banmen mcp は mcp-server.ts が自分で閉じる
 if (!runsMcp)
   process.stdout.on('error', (error: NodeJS.ErrnoException) => {
     if (error.code !== 'EPIPE') throw error;
     process.exit(process.exitCode ?? 0);
   });
 if (runsMcp) {
-  // SDK は bop mcp のときだけ読む（ほかのコマンドの起動を遅くしない）
+  // SDK は banmen mcp のときだけ読む（ほかのコマンドの起動を遅くしない）
   const { runMcp } = await import('./lib/mcp-server.ts');
   process.exitCode = await runMcp(argv.slice(1), deps);
 } else if (argv[0] === 'update' && !wantsPage) {
@@ -97,3 +97,5 @@ if (runsMcp) {
 } else {
   process.exitCode = await withUpdateNotice(argv[0], updateDeps, () => main(argv, deps));
 }
+const notice = oldNameNotice(basename(process.argv0), argv[0], updateDeps);
+if (notice !== undefined) deps.stderr(notice);

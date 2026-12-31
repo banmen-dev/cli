@@ -3,7 +3,7 @@ import type { CatalogStore } from './main.ts';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// サーバーの版が変われば bop が消すので、期限は念のため。使わなくなったトークンの控えを残さないためにも使う
+// サーバーの版が変われば banmen が消すので、期限は念のため。使わなくなったトークンの控えを残さないためにも使う
 export const CATALOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 
@@ -22,7 +22,7 @@ async function removeExpired(dir: string): Promise<void> {
     try {
       if (await isExpired(path)) await rm(path, { force: true });
     } catch (error) {
-      // 同時に動く別の bop が先に消した
+      // 同時に動く別の banmen が先に消した
       if (!isMissing(error)) throw error;
     }
   }
@@ -40,7 +40,7 @@ export function fileCatalogStore(dir: string): CatalogStore {
         throw error;
       }
     },
-    // 同時に動く別の bop に書きかけを読ませないよう、別の名前で書いてから置き換える
+    // 同時に動く別の banmen に書きかけを読ませないよう、別の名前で書いてから置き換える
     async write(key, text) {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const temporary = join(dir, `${key}.${crypto.randomUUID()}.tmp`);

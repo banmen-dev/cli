@@ -1,4 +1,4 @@
-// bop の本体（main）の done-check の指摘を止めるテスト。期待は README の「出力と終了コード」と「設定」（終了コードは 1 / 2 / 3、どの出力にもトークンを出さない） に照らす
+// banmen の本体（main）の done-check の指摘を止めるテスト。期待は README の「出力と終了コード」と「設定」（終了コードは 1 / 2 / 3、どの出力にもトークンを出さない） に照らす
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { main, type CliDeps, type Config, type ConfigStore } from './main.ts';
@@ -55,7 +55,7 @@ const twoProfiles = (): Config => ({
   },
 });
 
-async function bop(
+async function banmen(
   argv: string[],
   options: {
     config?: ConfigStore;
@@ -110,7 +110,7 @@ describe('call の JSON は、つながる前に確かめる', () => {
 
   for (const json of ['{', '[]', '"text"', 'null', '3']) {
     test(`つながらない状態で JSON ${json} を渡しても、3 ではなく 2`, async () => {
-      const result = await bop(['call', 'lantern-set', json], { fetcher: failing });
+      const result = await banmen(['call', 'lantern-set', json], { fetcher: failing });
       assert.equal(result.code, 2, result.stderr);
       assert.equal(JSON.parse(result.stderr).error.code, 'usage');
     });
@@ -119,7 +119,7 @@ describe('call の JSON は、つながる前に確かめる', () => {
 
 describe('空の環境変数は未設定として扱う', () => {
   test('BANMEN_URL、BANMEN_TOKEN、BANMEN_TEAM、BANMEN_SPACE、BANMEN_PROFILE が空なら、設定の値を使う', async () => {
-    const result = await bop(['call', 'lantern-ws'], {
+    const result = await banmen(['call', 'lantern-ws'], {
       env: { BANMEN_URL: '', BANMEN_TOKEN: '', BANMEN_TEAM: '', BANMEN_SPACE: '', BANMEN_PROFILE: '' },
     });
     assert.equal(result.code, 0, result.stderr);
@@ -141,21 +141,21 @@ describe('URL とトークンは同じ出どころから取る', () => {
     ],
   ] as const) {
     test(`${label}を設定すると 2 で、値を出さず、送らない`, async () => {
-      const result = await bop(['ops'], { env });
+      const result = await banmen(['ops'], { env });
       usageError(result, [URL_B, TOKEN_ENV, TOKEN_A]);
       assert.equal(JSON.parse(result.stderr).error.message, message);
     });
   }
 
   test('両方あれば環境変数の組を使い、設定の token と混ぜない', async () => {
-    const result = await bop(['ops'], { env: { BANMEN_URL: URL_B, BANMEN_TOKEN: TOKEN_ENV } });
+    const result = await banmen(['ops'], { env: { BANMEN_URL: URL_B, BANMEN_TOKEN: TOKEN_ENV } });
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.calls[0]!.url, `${URL_B}/api/operation-list`);
     assert.equal(result.calls[0]!.authorization, `Bearer ${TOKEN_ENV}`);
   });
 
   test('空でない BANMEN_URL と BANMEN_TOKEN のどちらも無ければ、接続先の設定の組を使う', async () => {
-    const result = await bop(['ops'], { env: { BANMEN_URL: '', BANMEN_TOKEN: '' } });
+    const result = await banmen(['ops'], { env: { BANMEN_URL: '', BANMEN_TOKEN: '' } });
     assert.equal(result.calls[0]!.authorization, `Bearer ${TOKEN_A}`);
   });
 });
@@ -170,7 +170,7 @@ describe('接続先の名前は自分の項目だけを引く', () => {
     test(`config set url --profile ${name} は 2 で、書かない`, async () => {
       const config = memoryStore(twoProfiles());
       try {
-        const result = await bop(['config', 'set', 'url', URL_B, '--profile', name], { config });
+        const result = await banmen(['config', 'set', 'url', URL_B, '--profile', name], { config });
         usageError(result);
         assert.deepEqual(config.current(), twoProfiles());
         assert.equal(({} as Record<string, unknown>).url, undefined);
@@ -180,20 +180,20 @@ describe('接続先の名前は自分の項目だけを引く', () => {
     });
     test(`config use ${name} は 2 で、default_profile を変えない`, async () => {
       const config = memoryStore(twoProfiles());
-      usageError(await bop(['config', 'use', name], { config }));
+      usageError(await banmen(['config', 'use', name], { config }));
       assert.equal(config.current()!.default_profile, 'main');
     });
     test(`ops --profile ${name} と BANMEN_PROFILE=${name} は 2`, async () => {
-      usageError(await bop(['ops', '--profile', name]));
-      usageError(await bop(['ops'], { env: { BANMEN_PROFILE: name } }));
+      usageError(await banmen(['ops', '--profile', name]));
+      usageError(await banmen(['ops'], { env: { BANMEN_PROFILE: name } }));
     });
     test(`default_profile が ${name} の設定は 2`, async () => {
       const config: Config = { default_profile: name, profiles: { main: { url: URL_A, token: TOKEN_A } } };
-      usageError(await bop(['ops'], { config: memoryStore(config) }));
+      usageError(await banmen(['ops'], { config: memoryStore(config) }));
     });
     test(`profiles に ${name} を持つ設定は不正で 2`, async () => {
       const text = `{"profiles":{"main":{"url":"${URL_A}","token":"${TOKEN_A}"},"${name}":{"url":"${URL_B}"}}}`;
-      usageError(await bop(['ops'], { config: memoryStore(JSON.parse(text) as Config) }), [TOKEN_A]);
+      usageError(await banmen(['ops'], { config: memoryStore(JSON.parse(text) as Config) }), [TOKEN_A]);
     });
   }
 });
@@ -211,36 +211,36 @@ describe('URL を確かめる', () => {
   for (const url of bad) {
     test(`config set url ${url} は 2 で、保存せず、URL を出さない`, async () => {
       const config = memoryStore(twoProfiles());
-      usageError(await bop(['config', 'set', 'url', url], { config }), ['hunter2', 'evil.example']);
+      usageError(await banmen(['config', 'set', 'url', url], { config }), ['hunter2', 'evil.example']);
       assert.deepEqual(config.current(), twoProfiles());
     });
     test(`使うときも ${url} は 2 で、送らず、URL を出さない`, async () => {
-      const viaEnv = await bop(['ops'], { env: { BANMEN_URL: url, BANMEN_TOKEN: TOKEN_ENV } });
+      const viaEnv = await banmen(['ops'], { env: { BANMEN_URL: url, BANMEN_TOKEN: TOKEN_ENV } });
       usageError(viaEnv, ['hunter2', 'evil.example', TOKEN_ENV]);
       const config: Config = { profiles: { main: { url, token: TOKEN_A } } };
-      usageError(await bop(['ops'], { config: memoryStore(config) }), ['hunter2', 'evil.example', TOKEN_A]);
+      usageError(await banmen(['ops'], { config: memoryStore(config) }), ['hunter2', 'evil.example', TOKEN_A]);
     });
   }
 
   for (const url of ['http://localhost:5173', 'http://127.0.0.1:8787', 'http://[::1]:5173', URL_A]) {
     test(`${url} は受け付ける`, async () => {
       const config = memoryStore(twoProfiles());
-      assert.equal((await bop(['config', 'set', 'url', url], { config })).code, 0);
+      assert.equal((await banmen(['config', 'set', 'url', url], { config })).code, 0);
       assert.equal(config.current()!.profiles.main!.url, url);
-      const result = await bop(['ops'], { env: { BANMEN_URL: url, BANMEN_TOKEN: TOKEN_ENV } });
+      const result = await banmen(['ops'], { env: { BANMEN_URL: url, BANMEN_TOKEN: TOKEN_ENV } });
       assert.equal(result.code, 0, result.stderr);
     });
   }
 
   test('url の末尾の / は二重にならない', async () => {
-    const result = await bop(['ops'], { env: { BANMEN_URL: `${URL_A}///`, BANMEN_TOKEN: TOKEN_ENV } });
+    const result = await banmen(['ops'], { env: { BANMEN_URL: `${URL_A}///`, BANMEN_TOKEN: TOKEN_ENV } });
     assert.equal(result.calls[0]!.url, `${URL_A}/api/operation-list`);
   });
 });
 
 describe('fetch の呼び方', () => {
   test('30 秒の中断の signal を付け、リダイレクトを追わない', async () => {
-    const result = await bop(['call', 'lantern-set', '--count', '1']);
+    const result = await banmen(['call', 'lantern-set', '--count', '1']);
     for (const call of result.calls) {
       assert.ok(call.init.signal instanceof AbortSignal);
       assert.equal(call.init.signal.aborted, false);
@@ -249,7 +249,7 @@ describe('fetch の呼び方', () => {
   });
 
   test('3xx は API のエラーとして 1 で、Location を追わない', async () => {
-    const result = await bop(['call', 'lantern-set'], {
+    const result = await banmen(['call', 'lantern-set'], {
       handler: () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } }),
     });
     assert.equal(result.code, 1);
@@ -258,7 +258,7 @@ describe('fetch の呼び方', () => {
   });
 
   test('中断（TimeoutError）は connection_failed で 3', async () => {
-    const result = await bop(['ops'], {
+    const result = await banmen(['ops'], {
       fetcher: (async () => {
         throw new DOMException('The operation timed out.', 'TimeoutError');
       }) as typeof fetch,
@@ -272,7 +272,7 @@ describe('config set token', () => {
   for (const stdin of ['', '\n', '\r\n\r\n']) {
     test(`標準入力が ${JSON.stringify(stdin)} なら 2 で、保存しない`, async () => {
       const config = memoryStore(twoProfiles());
-      usageError(await bop(['config', 'set', 'token'], { config, stdin }));
+      usageError(await banmen(['config', 'set', 'token'], { config, stdin }));
       assert.deepEqual(config.current(), twoProfiles());
     });
   }
@@ -286,7 +286,7 @@ describe('数を厳しくする', () => {
     for (const value of values) {
       test(`--${key} ${value} は 2`, async () => {
         usageError(
-          await bop(['call', 'lantern-set', `--${key}`, value]).then((r) => ({ ...r, calls: r.calls.slice(2) })),
+          await banmen(['call', 'lantern-set', `--${key}`, value]).then((r) => ({ ...r, calls: r.calls.slice(2) })),
         );
       });
     }
@@ -301,7 +301,7 @@ describe('数を厳しくする', () => {
     ['brightness', '10', 10],
   ] as const) {
     test(`--${key} ${value} は ${expected}`, async () => {
-      const result = await bop(['call', 'lantern-set', `--${key}`, value]);
+      const result = await banmen(['call', 'lantern-set', `--${key}`, value]);
       assert.equal(result.code, 0, result.stderr);
       assert.deepEqual(result.calls.at(-1)!.body, { [key]: expected });
     });
@@ -309,7 +309,7 @@ describe('数を厳しくする', () => {
 
   for (const json of ['{"count":1e400}', '{"label":"x","brightness":-1e999}', '{"nested":{"list":[1,2e500]}}']) {
     test(`JSON の入力に有限でない数（${json}）があれば 2 で、送らない`, async () => {
-      usageError(await bop(['call', 'lantern-set', json]));
+      usageError(await banmen(['call', 'lantern-set', json]));
     });
   }
 });
@@ -332,7 +332,7 @@ describe('余分な引数を断る', () => {
   ]) {
     test(argv.join(' '), async () => {
       const config = memoryStore(twoProfiles());
-      const result = await bop(argv, { config, stdin: `${TOKEN_B}\n` });
+      const result = await banmen(argv, { config, stdin: `${TOKEN_B}\n` });
       assert.equal(result.code, 2, result.stderr);
       assert.equal(JSON.parse(result.stderr).error.code, 'usage');
       assert.deepEqual(config.current(), twoProfiles());
@@ -345,7 +345,7 @@ describe('想定外の失敗を connection_failed（3）にしない', () => {
   const html = () => new Response('<html>gateway</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
 
   test('一覧の応答が 2xx で JSON でなければ invalid_response で 1', async () => {
-    const result = await bop(['ops'], {
+    const result = await banmen(['ops'], {
       fetcher: (async () => html()) as typeof fetch,
     });
     assert.equal(result.code, 1);
@@ -355,20 +355,20 @@ describe('想定外の失敗を connection_failed（3）にしない', () => {
 
   for (const body of [{ operations: 'x' }, { nope: [] }, { operations: [null] }, { operations: [{ name: 1 }] }]) {
     test(`一覧の形が不正（${JSON.stringify(body)}）なら invalid_response で 1`, async () => {
-      const result = await bop(['ops'], { fetcher: (async () => Response.json(body)) as typeof fetch });
+      const result = await banmen(['ops'], { fetcher: (async () => Response.json(body)) as typeof fetch });
       assert.equal(result.code, 1);
       assert.equal(JSON.parse(result.stderr).error.code, 'invalid_response');
     });
   }
 
   test('操作の応答が 2xx で JSON でなければ invalid_response で 1', async () => {
-    const result = await bop(['call', 'lantern-set'], { handler: html });
+    const result = await banmen(['call', 'lantern-set'], { handler: html });
     assert.equal(result.code, 1);
     assert.equal(JSON.parse(result.stderr).error.code, 'invalid_response');
   });
 
   test('3 は fetch が投げたときだけ', async () => {
-    const result = await bop(['ops'], {
+    const result = await banmen(['ops'], {
       fetcher: (async () => {
         throw new Error('connect ECONNREFUSED');
       }) as typeof fetch,
@@ -383,7 +383,7 @@ describe('一覧に無い操作', () => {
       ['call', 'ghost-op'],
       ['ops', 'ghost-op'],
     ]) {
-      const result = await bop(argv);
+      const result = await banmen(argv);
       assert.equal(result.code, 2);
       assert.equal(
         JSON.parse(result.stderr).error.message,
@@ -394,8 +394,8 @@ describe('一覧に無い操作', () => {
 });
 
 describe('変異で生き残った箇所', () => {
-  test('一覧の取得が 401 なら bop ops は 1 で、status を出す', async () => {
-    const result = await bop(['ops'], {
+  test('一覧の取得が 401 なら banmen ops は 1 で、status を出す', async () => {
+    const result = await banmen(['ops'], {
       fetcher: (async () => Response.json({ error: { code: 'unauthorized' } }, { status: 401 })) as typeof fetch,
     });
     assert.equal(result.code, 1);
@@ -403,7 +403,7 @@ describe('変異で生き残った箇所', () => {
   });
 
   const failWith = (body: string, headers: Record<string, string>) =>
-    bop(['call', 'lantern-set'], { handler: () => new Response(body, { status: 502, headers }) });
+    banmen(['call', 'lantern-set'], { handler: () => new Response(body, { status: 502, headers }) });
 
   test('JSON でない 502 でも、Cloudflare の番号を cf_ray に出す', async () => {
     const result = await failWith('<html>Bad gateway</html>', { 'CF-Ray': 'a6e9842a6f441b53-EWR' });
@@ -437,13 +437,13 @@ describe('変異で生き残った箇所', () => {
         writes += 1;
       },
     };
-    const result = await bop(['config', 'set', 'url', URL_B], { config });
+    const result = await banmen(['config', 'set', 'url', URL_B], { config });
     usageError(result, [TOKEN_A]);
     assert.equal(writes, 0);
   });
 
   test('偽 fetch が token を含む誤りを投げても、出力にトークンが出ない', async () => {
-    const result = await bop(['ops'], {
+    const result = await banmen(['ops'], {
       env: { BANMEN_URL: URL_A, BANMEN_TOKEN: TOKEN_ENV },
       fetcher: (async () => {
         throw new Error(`bad Bearer ${TOKEN_ENV}`);
@@ -456,11 +456,11 @@ describe('変異で生き残った箇所', () => {
 
   test('"token": 123 の設定ファイルは 2', async () => {
     const config = { profiles: { main: { url: URL_A, token: 123 } } } as unknown as Config;
-    usageError(await bop(['ops'], { config: memoryStore(config) }));
+    usageError(await banmen(['ops'], { config: memoryStore(config) }));
   });
 
   test('入力の space_id が空の文字列なら、補わずにそのまま送る', async () => {
-    const result = await bop(['call', 'lantern-ws', '{"space_id":""}']);
+    const result = await banmen(['call', 'lantern-ws', '{"space_id":""}']);
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(result.calls.at(-1)!.body, { space_id: '' });
   });

@@ -77,7 +77,7 @@ jobs:
       - name: --host で作ったバイナリの licenses が、表記と一致することを確かめる
         run: |
           node scripts/build.ts --host
-          ./dist/bop licenses | cmp - dist/THIRD_PARTY_LICENSES.md
+          ./dist/banmen licenses | cmp - dist/THIRD_PARTY_LICENSES.md
 
       # 4つの対象は、このランナーから bun build --compile の対象を替えて作る
       - run: node scripts/build.ts
@@ -89,7 +89,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # 作ったバイナリを対象の OS と CPU のランナーで動かす。テストは Node のまま走らせ、子プロセスの bop だけをバイナリに替える
+  # 作ったバイナリを対象の OS と CPU のランナーで動かす。テストは Node のまま走らせ、子プロセスの banmen だけをバイナリに替える
   verify:
     needs: [plan, build]
     strategy:
@@ -97,13 +97,13 @@ jobs:
       matrix:
         include:
           - runner: macos-15
-            asset: bop-darwin-arm64
+            asset: banmen-darwin-arm64
           - runner: macos-15-intel
-            asset: bop-darwin-x64
+            asset: banmen-darwin-x64
           - runner: ubuntu-24.04
-            asset: bop-linux-x64
+            asset: banmen-linux-x64
           - runner: ubuntu-24.04-arm
-            asset: bop-linux-arm64
+            asset: banmen-linux-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     env:
@@ -139,12 +139,12 @@ jobs:
           test "$(ls | wc -l | tr -d ' ')" = 7
           if command -v sha256sum >/dev/null 2>&1; then sha256sum -c checksums.txt; else shasum -a 256 -c checksums.txt; fi
           # artifact は実行の権限を落とす。Release から落とすときは install.sh が付ける
-          chmod +x bop-*
+          chmod +x banmen-*
 
       - name: バイナリに対してテストを走らせる
         run: pnpm test
         env:
-          BOP_BIN: dist/${{ matrix.asset }}
+          BANMEN_BIN: dist/${{ matrix.asset }}
 
       - name: Node の無い PATH で --version、licenses、ops、mcp を確かめる
         run: |
@@ -156,16 +156,33 @@ jobs:
         run: |
           docker run --rm "$IMAGE" sh -c '! command -v node'
           node scripts/smoke.ts -- docker run --rm -i --network host -e BANMEN_URL -e BANMEN_TOKEN -e HOME=/tmp \
-            -v "$PWD/dist/$ASSET:/usr/local/bin/bop:ro" "$IMAGE" bop
+            -v "$PWD/dist/$ASSET:/usr/local/bin/banmen:ro" "$IMAGE" banmen
         env:
           # 版を固定し、Debian の次の版で結果が変わらないようにする
           IMAGE: debian:13-slim
 
       - name: install.sh で入れる
         run: |
-          BOP_DOWNLOAD_URL="file://$PWD/dist" BOP_INSTALL_DIR="$RUNNER_TEMP/bin" sh dist/install.sh
-          test "$("$RUNNER_TEMP/bin/bop" --version)" = "$(node -p 'require("./package.json").version')"
-          cmp "$RUNNER_TEMP/bin/bop" "dist/$ASSET"
+          BANMEN_DOWNLOAD_URL="file://$PWD/dist" BANMEN_INSTALL_DIR="$RUNNER_TEMP/bin" sh dist/install.sh
+          test "$("$RUNNER_TEMP/bin/banmen" --version)" = "$(node -p 'require("./package.json").version')"
+          cmp "$RUNNER_TEMP/bin/banmen" "dist/$ASSET"
+
+      # 0.8.0 までのコマンド名は bop。公開済みの bop に、この資産へ自分を更新させ、bop と banmen の両方が新しい版で動くことを確かめる。
+      # 0.6.1 は bop update を持つ、資産のある最初の版
+      - name: 公開済みの bop から上がれる
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          for old in 0.6.1 0.8.0; do
+            dir="$RUNNER_TEMP/bop-$old"
+            mkdir "$dir"
+            curl -fsSL --retry 3 -o "$dir/bop" "https://github.com/banmen-dev/cli/releases/download/v$old/bop-${ASSET#banmen-}"
+            chmod +x "$dir/bop"
+            test "$("$dir/bop" --version)" = "$old"
+            BOP_DOWNLOAD_URL="file://$PWD/dist" "$dir/bop" update
+            test "$(readlink "$dir/bop")" = banmen
+            test "$("$dir/bop" --version)" = "$version"
+            cmp "$dir/banmen" "dist/$ASSET"
+          done
 
   # 確かめ終えた資産だけを載せる。verify が落ちたときは、前の下書きが前のコミットと資産のまま残る
   draft:

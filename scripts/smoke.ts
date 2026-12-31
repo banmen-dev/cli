@@ -1,6 +1,6 @@
-// 渡したコマンドを bop として、--version、licenses、ops、mcp の tools/list を手元の小さなサーバーに対して確かめる。
+// 渡したコマンドを banmen として、--version、licenses、ops、mcp の tools/list を手元の小さなサーバーに対して確かめる。
 // リリースのワークフローが、Node の無いコンテナの中のバイナリを確かめるのに使う。BANMEN_URL と BANMEN_TOKEN は環境変数で子に渡す。
-// 使い方: node scripts/smoke.ts -- <コマンド> [引数...]（例 -- docker run --rm -i --network host -e BANMEN_URL -e BANMEN_TOKEN <イメージ> /bop）
+// 使い方: node scripts/smoke.ts -- <コマンド> [引数...]（例 -- docker run --rm -i --network host -e BANMEN_URL -e BANMEN_TOKEN <イメージ> /banmen）
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';

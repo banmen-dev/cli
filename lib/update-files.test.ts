@@ -1,5 +1,5 @@
-// bop update が実物の install.sh を走らせて置き換える所と、確かめた日時の控え。資産は file: の URL から落とす。
-// BOP_BIN を付けると、単体バイナリの写しを bop という名前で置き、その bop に自分を置き換えさせる
+// banmen update が実物の install.sh を走らせて置き換える所と、確かめた日時の控え。資産は file: の URL から落とす。
+// BANMEN_BIN を付けると、単体バイナリの写しを banmen という名前で置き、その banmen に自分を置き換えさせる
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -22,8 +23,8 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checksumsOf, TARGETS } from '../scripts/release-files.ts';
-import { bopCommand } from './test-entry.ts';
-import { CHECK_INTERVAL_MS, claimCheck, installedBop } from './update-files.ts';
+import { cliCommand } from './test-entry.ts';
+import { CHECK_INTERVAL_MS, claimCheck, installedBinary } from './update-files.ts';
 import { VERSION } from './version.ts';
 
 const INSTALL = fileURLToPath(new URL('../install.sh', import.meta.url));
@@ -43,10 +44,10 @@ function writeAssets(script: string): void {
 
 beforeEach(() => {
   // macOS の一時ディレクトリはシンボリックリンクの下にある
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'bop-update-')));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'banmen-update-')));
   assets = join(root, 'assets');
   bin = join(root, 'bin');
-  path = join(bin, 'bop');
+  path = join(bin, 'banmen');
   mkdirSync(assets);
   mkdirSync(bin);
   copyFileSync(INSTALL, join(assets, 'install.sh'));
@@ -54,50 +55,56 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe('installedBop', () => {
-  const env = () => ({ PATH: process.env.PATH, HOME: root, BOP_DOWNLOAD_URL: pathToFileURL(assets).href });
+describe('installedBinary', () => {
+  const env = () => ({ PATH: process.env.PATH, HOME: root, BANMEN_DOWNLOAD_URL: pathToFileURL(assets).href });
   const install = (extra: Record<string, string> = {}, version?: string) =>
-    installedBop(path, { ...env(), ...extra })!.install(readFileSync(INSTALL, 'utf8'), version);
+    installedBinary(path, { ...env(), ...extra })!.install(readFileSync(INSTALL, 'utf8'), version);
 
   beforeEach(() => writeFileSync(path, 'previous'));
 
-  test('bop という名前の実体だけを更新できる。シンボリックリンクは実体を指す', () => {
-    assert.equal(installedBop(path, {})!.path, path);
+  test('banmen という名前の実体だけを更新できる。シンボリックリンクは実体を指す', () => {
+    assert.equal(installedBinary(path, {})!.path, path);
     symlinkSync(path, join(root, 'banmen-cli'));
-    assert.equal(installedBop(join(root, 'banmen-cli'), {})!.path, path);
+    assert.equal(installedBinary(join(root, 'banmen-cli'), {})!.path, path);
 
-    writeFileSync(join(bin, 'bop-linux-x64'), '');
-    symlinkSync(join(bin, 'bop-linux-x64'), join(root, 'bop'));
-    for (const other of [join(bin, 'bop-linux-x64'), join(root, 'bop'), process.execPath, join(root, 'none', 'bop')])
-      assert.equal(installedBop(other, {}), undefined, other);
+    writeFileSync(join(bin, 'banmen-linux-x64'), '');
+    symlinkSync(join(bin, 'banmen-linux-x64'), join(root, 'banmen'));
+    for (const other of [
+      join(bin, 'banmen-linux-x64'),
+      join(root, 'banmen'),
+      process.execPath,
+      join(root, 'none', 'banmen'),
+    ])
+      assert.equal(installedBinary(other, {}), undefined, other);
   });
 
-  test('同じ場所の bop を置き換え、新しい bop の版を返す。BOP_INSTALL_DIR が別の場所を指していても従わない', async () => {
-    const result = await install({ BOP_INSTALL_DIR: join(root, 'elsewhere') });
+  test('同じ場所の banmen を置き換え、新しい banmen の版を返す。BANMEN_INSTALL_DIR が別の場所を指していても従わない', async () => {
+    const result = await install({ BANMEN_INSTALL_DIR: join(root, 'elsewhere') });
     assert.deepEqual(result, { ok: true, version: '99.1.2' });
     assert.equal(statSync(path).mode & 0o777, 0o755);
-    assert.deepEqual(readdirSync(bin), ['bop']);
+    assert.deepEqual(readdirSync(bin), ['banmen']);
     assert.ok(!existsSync(join(root, 'elsewhere')));
   });
 
-  test('install.sh に渡す版は選んだ版で、環境変数の BOP_VERSION ではない。トークンは渡さない', async () => {
+  test('install.sh に渡す版は選んだ版で、環境変数の BANMEN_VERSION ではない。トークンは渡さない', async () => {
     const seen = join(root, 'seen');
-    const script = `printf '%s|%s' "\${BOP_VERSION-unset}" "\${BANMEN_TOKEN-unset}" > '${seen}'; exit 1`;
-    const target = installedBop(path, { ...env(), BOP_VERSION: '0.1.0', BANMEN_TOKEN: TOKEN })!;
+    const script = `printf '%s|%s' "\${BANMEN_VERSION-unset}" "\${BOP_VERSION-unset}\${BOP_INSTALL_DIR-unset}\${BANMEN_TOKEN-unset}" > '${seen}'; exit 1`;
+    const stale = { BANMEN_VERSION: '0.1.0', BOP_VERSION: '0.1.0', BOP_INSTALL_DIR: '/nonexistent' };
+    const target = installedBinary(path, { ...env(), ...stale, BANMEN_TOKEN: TOKEN })!;
     await target.install(script, '0.6.0');
-    assert.equal(readFileSync(seen, 'utf8'), '0.6.0|unset');
+    assert.equal(readFileSync(seen, 'utf8'), '0.6.0|unsetunsetunset');
     await target.install(script, undefined);
-    assert.equal(readFileSync(seen, 'utf8'), 'unset|unset');
+    assert.equal(readFileSync(seen, 'utf8'), 'unset|unsetunsetunset');
   });
 
-  test('照合が合わない、起動できない、落とせないときは、前の bop を残して理由を返す', async () => {
+  test('照合が合わない、起動できない、落とせないときは、前の banmen を残して理由を返す', async () => {
     const reasons: string[] = [];
     const failed = async () => {
       const result = await install();
       assert.ok(!result.ok);
       reasons.push(result.reason);
       assert.equal(readFileSync(path, 'utf8'), 'previous');
-      assert.deepEqual(readdirSync(bin), ['bop']);
+      assert.deepEqual(readdirSync(bin), ['banmen']);
     };
     for (const { asset } of TARGETS) writeFileSync(join(assets, asset), 'tampered');
     await failed();
@@ -107,11 +114,11 @@ describe('installedBop', () => {
     await failed();
     assert.match(reasons[0]!, /SHA-256 .* does not match/);
     assert.match(reasons[1]!, /cannot run in this environment/);
-    // BOP_DOWNLOAD_URL に入りうる認証情報を出さないよう、URL は伏せる
-    assert.equal(reasons[2], 'bop install: cannot download checksums.txt (<url>)');
+    // BANMEN_DOWNLOAD_URL に入りうる認証情報を出さないよう、URL は伏せる
+    assert.equal(reasons[2], 'banmen install: cannot download checksums.txt (<url>)');
   });
 
-  test('置き場所に書けなければ、前の bop を残して理由を返す', { skip: process.getuid?.() === 0 }, async () => {
+  test('置き場所に書けなければ、前の banmen を残して理由を返す', { skip: process.getuid?.() === 0 }, async () => {
     chmodSync(bin, 0o555);
     try {
       const result = await install();
@@ -157,19 +164,19 @@ function run(file: string, args: string[], env: Record<string, string> = {}) {
   });
 }
 
-const binary = process.env.BOP_BIN ? resolve(process.env.BOP_BIN) : undefined;
+const binary = process.env.BANMEN_BIN ? resolve(process.env.BANMEN_BIN) : undefined;
 
-describe('bop update（入口）', () => {
+describe('banmen update（入口）', () => {
   if (binary) {
     beforeEach(() => {
       copyFileSync(binary, path);
       chmodSync(path, 0o755);
     });
 
-    test('単体バイナリが、動いている自分を新しい bop に置き換える', async () => {
+    test('単体バイナリが、動いている自分を新しい banmen に置き換える', async () => {
       symlinkSync(path, join(root, 'link'));
       const result = await run(join(root, 'link'), ['update', '--json'], {
-        BOP_DOWNLOAD_URL: pathToFileURL(assets).href,
+        BANMEN_DOWNLOAD_URL: pathToFileURL(assets).href,
       });
       assert.equal(result.code, 0, result.stderr);
       assert.deepEqual(JSON.parse(result.stdout), {
@@ -179,23 +186,34 @@ describe('bop update（入口）', () => {
         path,
       });
       assert.equal((await run(path, ['--version'])).stdout, '99.1.2\n');
-      assert.deepEqual(readdirSync(bin), ['bop']);
+      assert.deepEqual(readdirSync(bin), ['banmen']);
     });
 
-    test('失敗したら 1 で終わり、前の bop がそのまま動く', async () => {
+    test('bop のリンクから呼ばれても、banmen を置き換え、bop はリンクのまま残る', async () => {
+      symlinkSync('banmen', join(bin, 'bop'));
+      const result = await run(join(bin, 'bop'), ['update', '--json'], {
+        BOP_DOWNLOAD_URL: pathToFileURL(assets).href,
+      });
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).path, path);
+      assert.equal(readlinkSync(join(bin, 'bop')), 'banmen');
+      assert.equal((await run(join(bin, 'bop'), ['--version'])).stdout, '99.1.2\n');
+    });
+
+    test('失敗したら 1 で終わり、前の banmen がそのまま動く', async () => {
       for (const { asset } of TARGETS) writeFileSync(join(assets, asset), 'tampered');
-      const result = await run(path, ['update'], { BOP_DOWNLOAD_URL: pathToFileURL(assets).href });
+      const result = await run(path, ['update'], { BANMEN_DOWNLOAD_URL: pathToFileURL(assets).href });
       assert.equal(result.code, 1, result.stderr);
       assert.equal(result.stdout, '');
       assert.equal(JSON.parse(result.stderr).error.code, 'update_failed');
       assert.equal((await run(path, ['--version'])).stdout, `${VERSION}\n`);
-      assert.deepEqual(readdirSync(bin), ['bop']);
+      assert.deepEqual(readdirSync(bin), ['banmen']);
     });
   }
 
-  test('install.sh で置いた bop でなければ（ソース、dist/ のバイナリ）、使い方の誤り（2）', async () => {
-    const command = bopCommand(['update']);
-    const result = await run(command.file, command.args, { BOP_DOWNLOAD_URL: pathToFileURL(assets).href });
+  test('install.sh で置いた banmen でなければ（ソース、dist/ のバイナリ）、使い方の誤り（2）', async () => {
+    const command = cliCommand(['update']);
+    const result = await run(command.file, command.args, { BANMEN_DOWNLOAD_URL: pathToFileURL(assets).href });
     assert.equal(result.code, 2, result.stderr);
     assert.equal(JSON.parse(result.stderr).error.code, 'usage');
     assert.equal(result.stdout, '');

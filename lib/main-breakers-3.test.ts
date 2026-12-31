@@ -1,4 +1,4 @@
-// bop の入口（bop.ts）を子プロセスで動かし、設定ファイルのストアの書き込みを崩しにいくテスト。期待は README の「出力と終了コード」と「設定」（終了コードは 1 / 2 / 3、どの出力にもトークンを出さない） に照らす
+// banmen の入口（banmen.ts）を子プロセスで動かし、設定ファイルのストアの書き込みを崩しにいくテスト。期待は README の「出力と終了コード」と「設定」（終了コードは 1 / 2 / 3、どの出力にもトークンを出さない） に照らす
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileConfigStore } from './config-file.ts';
 import { main, type CliDeps } from './main.ts';
-import { bopCommand } from './test-entry.ts';
+import { cliCommand } from './test-entry.ts';
 
 const TOKEN = `bnp_${'M'.repeat(43)}`;
 
@@ -39,7 +39,7 @@ const catalog = {
 };
 
 function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), 'bop-breakers-3-'));
+  return mkdtempSync(join(tmpdir(), 'banmen-breakers-3-'));
 }
 
 async function bodyOf(request: IncomingMessage): Promise<string> {
@@ -48,7 +48,7 @@ async function bodyOf(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-// 子プロセスの bop から呼ばれる小さなサーバー。受けた Authorization と本文を記録する
+// 子プロセスの banmen から呼ばれる小さなサーバー。受けた Authorization と本文を記録する
 const received: { path: string; authorization: string | undefined; body: string }[] = [];
 let server: Server;
 let serverUrl: string;
@@ -74,12 +74,12 @@ after(async () => {
 });
 
 // 本物の入口を子プロセスで動かす。サーバーが同じプロセスにいるので、同期の spawnSync は使わない
-function bop(
+function banmen(
   argv: string[],
   env: Record<string, string | undefined>,
   stdin = '',
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const command = bopCommand(argv);
+  const command = cliCommand(argv);
   return new Promise((resolve) => {
     const child = execFile(
       command.file,
@@ -94,13 +94,13 @@ function bop(
   });
 }
 
-describe('入口（bop.ts）を子プロセスで動かす', () => {
+describe('入口（banmen.ts）を子プロセスで動かす', () => {
   test('標準入力から設定したトークンで ops と call を呼べ、終了コードがプロセスに渡り、出力にトークンが出ない', async () => {
     const home = tempDir();
     try {
       const env = { HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') };
-      assert.equal((await bop(['config', 'set', 'url', serverUrl], env)).code, 0);
-      const setToken = await bop(['config', 'set', 'token'], env, `${TOKEN}\n`);
+      assert.equal((await banmen(['config', 'set', 'url', serverUrl], env)).code, 0);
+      const setToken = await banmen(['config', 'set', 'token'], env, `${TOKEN}\n`);
       assert.equal(setToken.code, 0);
       assert.ok(!setToken.stdout.includes(TOKEN) && !setToken.stderr.includes(TOKEN));
 
@@ -109,17 +109,17 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
       assert.equal(JSON.parse(readFileSync(path, 'utf8')).profiles.main.token, TOKEN);
 
       received.length = 0;
-      const call = await bop(['call', 'lantern-set', '--count', '4'], env);
+      const call = await banmen(['call', 'lantern-set', '--count', '4'], env);
       assert.equal(call.code, 0, call.stderr);
       assert.deepEqual(JSON.parse(call.stdout), { lit: 4 });
       assert.ok(received.every((request) => request.authorization === `Bearer ${TOKEN}`));
       assert.deepEqual(JSON.parse(received.at(-1)!.body), { count: 4 });
 
-      const forbidden = await bop(['call', 'lantern-forbidden'], env);
+      const forbidden = await banmen(['call', 'lantern-forbidden'], env);
       assert.equal(forbidden.code, 1);
       assert.deepEqual(JSON.parse(forbidden.stderr), { status: 403, error: { code: 'forbidden' } });
 
-      const show = await bop(['config', 'show'], env);
+      const show = await banmen(['config', 'show'], env);
       assert.equal(show.code, 0);
       for (const result of [call, forbidden, show]) {
         assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
@@ -132,7 +132,7 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
   test('つながらない URL では終了コード 3 がプロセスに渡り、トークンが出ない', async () => {
     const home = tempDir();
     try {
-      const result = await bop(['ops'], { HOME: home, BANMEN_URL: 'http://127.0.0.1:9', BANMEN_TOKEN: TOKEN });
+      const result = await banmen(['ops'], { HOME: home, BANMEN_URL: 'http://127.0.0.1:9', BANMEN_TOKEN: TOKEN });
       assert.equal(result.code, 3);
       assert.equal(JSON.parse(result.stderr).error.code, 'connection_failed');
       assert.ok(!result.stdout.includes(TOKEN) && !result.stderr.includes(TOKEN));
@@ -146,7 +146,7 @@ describe('入口（bop.ts）を子プロセスで動かす', () => {
   test('XDG_CONFIG_HOME が空の文字列なら、~/.config/banmen/config.json に書く', async () => {
     const home = tempDir();
     try {
-      const result = await bop(['config', 'set', 'url', serverUrl], { HOME: home, XDG_CONFIG_HOME: '' });
+      const result = await banmen(['config', 'set', 'url', serverUrl], { HOME: home, XDG_CONFIG_HOME: '' });
       assert.equal(result.code, 0, result.stderr);
       assert.ok(existsSync(join(home, '.config', 'banmen', 'config.json')));
     } finally {

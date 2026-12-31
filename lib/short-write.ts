@@ -40,7 +40,7 @@ function keyAndText(context: Context, command: ShortCommand): [string, string] {
 }
 
 const create: ShortCommand = {
-  usage: 'bop new <title> [--type story|bug|task] [--parent <key>] [--due <date>] [--mine] [--space <name>]',
+  usage: 'banmen new <title> [--type story|bug|task] [--parent <key>] [--due <date>] [--mine] [--space <name>]',
   summary: 'Create a task, or a subtask with --parent',
   operations: ['story-create', 'subtask-create', 'issue-search', 'my-spaces'],
   options: [
@@ -89,8 +89,8 @@ const create: ShortCommand = {
 };
 
 const move: ShortCommand = {
-  usage: 'bop move <key> <status>',
-  summary: 'Change the status of an issue ("done" completes it)',
+  usage: 'banmen move <key> <status>',
+  summary: 'Change the status ("done" completes the issue)',
   operations: ['issue-search', 'column-list', ...KINDS.map((kind) => `${kind}-status-set`)],
   writes: true,
   everySpace: true,
@@ -118,7 +118,7 @@ const move: ShortCommand = {
 };
 
 const done: ShortCommand = {
-  usage: 'bop done <key>',
+  usage: 'banmen done <key>',
   summary: 'Complete an issue',
   operations: ['issue-search', ...KINDS.map((kind) => `${kind}-complete`)],
   writes: true,
@@ -130,12 +130,12 @@ const done: ShortCommand = {
     if (issue.completed) throw usage(`${issue.key} is already done`);
     const body = await context.call(`${issue.kind}-complete`, refOf(issue));
     if (context.json) return context.printJson(body);
-    context.print(`Done ${labelOf(issue)}\nUndo: bop reopen ${issue.key}`);
+    context.print(`Done ${labelOf(issue)}\nUndo: banmen reopen ${issue.key}`);
   },
 };
 
 const reopen: ShortCommand = {
-  usage: 'bop reopen <key>',
+  usage: 'banmen reopen <key>',
   summary: 'Undo the completion of an issue',
   operations: ['issue-search', ...KINDS.map((kind) => `${kind}-reopen`)],
   writes: true,
@@ -151,7 +151,7 @@ const reopen: ShortCommand = {
 };
 
 const comment: ShortCommand = {
-  usage: 'bop comment <key> <text>',
+  usage: 'banmen comment <key> <text>',
   summary: 'Comment on a subtask',
   operations: ['issue-search', 'comment-create'],
   writes: true,
@@ -179,8 +179,8 @@ const durationOf = (minutes: number) =>
     .join('') || '0m';
 
 const log: ShortCommand = {
-  usage: 'bop log <key> <time> [--note <text>] [--on <date>]',
-  summary: 'Log your work, for example bop log MAIN-13 1h30m',
+  usage: 'banmen log <key> <time> [--note <text>] [--on <date>]',
+  summary: 'Log your work, as in banmen log MAIN-13 1h30m',
   operations: ['issue-search', 'work-log-add'],
   options: [
     ['--note <text>', 'Add a note'],

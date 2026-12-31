@@ -23,7 +23,7 @@ const operationOf = (name: string, scope: string) => ({
   output_schema: { type: 'object', properties: {}, required: [] },
 });
 
-// 配布した bop が知らない範囲（galaxy）の操作が混ざった一覧
+// 配布した banmen が知らない範囲（galaxy）の操作が混ざった一覧
 const catalog = { operations: [operationOf('lantern-me', 'outside'), operationOf('nebula-scan', 'galaxy')] };
 
 type Call = { url: string; authorization: string };
@@ -67,14 +67,14 @@ const usageMessageOf = (stderr: string) => {
 const local = { BANMEN_URL: URL_LOCAL, BANMEN_TOKEN: TOKEN_READ };
 
 describe('知らない範囲の操作が混ざった一覧', () => {
-  test('bop ops は知らない範囲の操作を除いて、残りを出す', async () => {
+  test('banmen ops は知らない範囲の操作を除いて、残りを出す', async () => {
     const result = await run(['ops'], local);
     assert.equal(result.code, 0, result.stderr);
     const names = (JSON.parse(result.stdout) as { operations: { name: string }[] }).operations.map((op) => op.name);
     assert.deepEqual(names, ['lantern-me']);
   });
 
-  test('知っている操作は bop call で呼べる', async () => {
+  test('知っている操作は banmen call で呼べる', async () => {
     const result = await run(['call', 'lantern-me'], local);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.calls.at(-1)?.url, `${URL_LOCAL}/api/lantern-me`);
@@ -105,7 +105,7 @@ describe('知らない範囲の操作が混ざった一覧', () => {
     }
   });
 
-  test('bop mcp の tools/list も知らない範囲の操作を出さず、呼ぶと isError', async () => {
+  test('banmen mcp の tools/list も知らない範囲の操作を出さず、呼ぶと isError', async () => {
     const w = world(local);
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const running = runMcp([], w.deps, serverSide);
@@ -250,14 +250,14 @@ describe('選んだ接続先と環境変数のトークン', () => {
 });
 
 describe('MCP の版', () => {
-  test('initialize が返す名前は bop、版は package.json の version と同じ', async () => {
+  test('initialize が返す名前は banmen、版は package.json の version と同じ', async () => {
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     const w = world(local);
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const running = runMcp([], w.deps, serverSide);
     const client = new Client({ name: 'version-test', version: '0.0.0' });
     await client.connect(clientSide);
-    assert.deepEqual(client.getServerVersion(), { name: 'bop', version: pkg.version });
+    assert.deepEqual(client.getServerVersion(), { name: 'banmen', version: pkg.version });
     await client.close();
     assert.equal(await running, 0);
   });

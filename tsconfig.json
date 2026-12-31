@@ -13,5 +13,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["bop.ts", "lib", "scripts"]
+  "include": ["banmen.ts", "lib", "scripts"]
 }

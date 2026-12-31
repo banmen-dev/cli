@@ -1,4 +1,4 @@
-// bop mcp: MCP の SDK の低水準 Server で tools/list と tools/call を結ぶ。道具の一覧と呼び出しの本体は mcp-tools.ts。
+// banmen mcp: MCP の SDK の低水準 Server で tools/list と tools/call を結ぶ。道具の一覧と呼び出しの本体は mcp-tools.ts。
 // 標準出力は MCP のプロトコル専用。ここからも本体からも、標準出力へ書かない
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -14,7 +14,7 @@ export function createMcpServer(
   connection: Connection,
   options: McpOptions,
 ): { server: Server; idle(): Promise<void> } {
-  const server = new Server({ name: 'bop', version: VERSION }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'banmen', version: VERSION }, { capabilities: { tools: {} } });
   const pending = new Set<Promise<unknown>>();
   const track = <T>(work: Promise<T>): Promise<T> => {
     pending.add(work);

@@ -9,7 +9,7 @@ import { CATALOG_MAX_AGE_MS, fileCatalogStore } from './catalog-file.ts';
 let root: string;
 let dir: string;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'bop-catalog-'));
+  root = mkdtempSync(join(tmpdir(), 'banmen-catalog-'));
   dir = join(root, 'banmen', 'operations');
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));

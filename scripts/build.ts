@@ -1,7 +1,7 @@
 // Release に置く7つのファイル（4つの対象のバイナリ、install.sh、同梱物のライセンスの表記、checksums.txt）を dist/ に作る。
 // 使い方: node scripts/build.ts [--only <資産名> | --host]
 // --only は手元で1つだけ作って試すとき（checksums.txt はそのファイルだけになる）。
-// --host は PATH の bun をそのまま含む dist/bop と表記だけを作る。差し替えた Bun で作り直すとき（THIRD_PARTY_LICENSES.md の手順）
+// --host は PATH の bun をそのまま含む dist/banmen と表記だけを作る。差し替えた Bun で作り直すとき（THIRD_PARTY_LICENSES.md の手順）
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +19,7 @@ import {
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(root, 'dist');
 const NOTICE = 'THIRD_PARTY_LICENSES.md';
-// bop licenses が出す表記。コンパイルの間だけ置き、bop.ts が text の import で読んでバイナリに埋め込む
+// banmen licenses が出す表記。コンパイルの間だけ置き、banmen.ts が text の import で読んでバイナリに埋め込む
 const EMBEDDED_NOTICE = join(root, 'notice.generated.md');
 const LICENSE_NAMES = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license', 'license.md'];
 
@@ -36,10 +36,10 @@ function bunVersion(): string {
 }
 
 function bundledPackages(): BundledPackage[] {
-  const work = mkdtempSync(join(tmpdir(), 'bop-meta-'));
+  const work = mkdtempSync(join(tmpdir(), 'banmen-meta-'));
   try {
     const metafile = join(work, 'meta.json');
-    bun(['build', 'bop.ts', '--target=bun', `--outdir=${work}`, `--metafile=${metafile}`]);
+    bun(['build', 'banmen.ts', '--target=bun', `--outdir=${work}`, `--metafile=${metafile}`]);
     const inputs = Object.keys((JSON.parse(readFileSync(metafile, 'utf8')) as { inputs: object }).inputs);
     return packageRootsOf(inputs).map((dir) => {
       const pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) as {
@@ -80,13 +80,13 @@ function parseMode(argv: string[]): Mode {
 // 表記を作って dist/ に置き、同じ中身をバイナリに埋め込んで、mode に合うバイナリを作る
 function buildBinaries(mode: Mode, version: string): void {
   // シグナルで終わると finally が走らず、notice.generated.md が残りうる。同期の処理の間はハンドラも動かないので、
-  // 残った空のファイルは bop licenses が断り（lib/main.ts）、build.ts の次の実行が上書きする
+  // 残った空のファイルは banmen licenses が断り（lib/main.ts）、build.ts の次の実行が上書きする
   try {
-    // 表記に載せるパッケージは bop.ts のバンドルから読むので、埋め込む先を先に空で置き、表記ができたら中身を書く
+    // 表記に載せるパッケージは banmen.ts のバンドルから読むので、埋め込む先を先に空で置き、表記ができたら中身を書く
     writeFileSync(EMBEDDED_NOTICE, '');
     const notice = thirdPartyNotice({
-      bopLicense: readFileSync(join(root, 'LICENSE'), 'utf8'),
-      bopVersion: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
+      cliLicense: readFileSync(join(root, 'LICENSE'), 'utf8'),
+      cliVersion: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
       bunVersion: version,
       bunLicense: readFileSync(join(root, 'licenses', `bun-v${version}.md`), 'utf8'),
       packages: bundledPackages(),
@@ -96,12 +96,12 @@ function buildBinaries(mode: Mode, version: string): void {
 
     if (mode.kind === 'host') {
       // --target を付けないと、実行した bun の実行ファイルがそのままバイナリに入る
-      bun(['build', 'bop.ts', ...COMPILE_FLAGS, `--outfile=${join(dist, 'bop')}`]);
+      bun(['build', 'banmen.ts', ...COMPILE_FLAGS, `--outfile=${join(dist, 'banmen')}`]);
       return;
     }
     for (const { asset, target } of TARGETS) {
       if (mode.kind === 'only' && asset !== mode.asset) continue;
-      bun(['build', 'bop.ts', ...COMPILE_FLAGS, `--target=${target}`, `--outfile=${join(dist, asset)}`]);
+      bun(['build', 'banmen.ts', ...COMPILE_FLAGS, `--target=${target}`, `--outfile=${join(dist, asset)}`]);
     }
   } finally {
     rmSync(EMBEDDED_NOTICE, { force: true });
@@ -115,7 +115,7 @@ mkdirSync(dist);
 buildBinaries(mode, version);
 
 if (mode.kind === 'host') {
-  process.stdout.write(['bop', NOTICE].join('\n') + '\n');
+  process.stdout.write(['banmen', NOTICE].join('\n') + '\n');
 } else {
   copyFileSync(join(root, 'install.sh'), join(dist, 'install.sh'));
   const names = readdirSync(dist).sort();

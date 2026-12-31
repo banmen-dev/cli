@@ -1,5 +1,5 @@
-// bop uninstall が消すものと残すもの。一時ディレクトリの実物のファイルで確かめる。
-// BOP_BIN を付けると、単体バイナリの写しを bop という名前で置き、その bop に自分を消させる
+// banmen uninstall が消すものと残すもの。一時ディレクトリの実物のファイルで確かめる。
+// BANMEN_BIN を付けると、単体バイナリの写しを banmen という名前で置き、その banmen に自分を消させる
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileCatalogStore } from './catalog-file.ts';
-import { bopCommand } from './test-entry.ts';
+import { cliCommand } from './test-entry.ts';
 import { runUninstall } from './uninstall.ts';
 import { claimCheck } from './update-files.ts';
 
@@ -37,8 +37,8 @@ let check: string;
 
 beforeEach(async () => {
   // macOS の一時ディレクトリはシンボリックリンクの下にある
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'bop-uninstall-')));
-  path = join(root, 'bin', 'bop');
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'banmen-uninstall-')));
+  path = join(root, 'bin', 'banmen');
   config = join(root, '.config', 'banmen', 'config.json');
   catalog = join(root, '.cache', 'banmen', 'operations');
   check = join(root, '.cache', 'banmen', 'update-check');
@@ -47,7 +47,7 @@ beforeEach(async () => {
   writeFileSync(join(root, 'bin', 'neighbor'), 'other');
   writeFileSync(join(root, '.zshrc'), 'export PATH="$HOME/bin:$PATH"\n');
   writeFileSync(config, CONFIG, { mode: 0o600 });
-  // 控えは、bop が実際に書く形で置く
+  // 控えは、banmen が実際に書く形で置く
   await fileCatalogStore(catalog).write('ab', '{}');
   await claimCheck(check);
 });
@@ -78,7 +78,7 @@ function assertUntouched(): void {
   assert.deepEqual(readdirSync(dirname(check)).toSorted(), ['operations', 'update-check']);
 }
 
-describe('bop uninstall', () => {
+describe('banmen uninstall', () => {
   test('本体と控えを消し、設定は残して場所と消し方を出す。隣のファイルとシェルの設定には触れない', async () => {
     const result = await uninstall();
     assert.deepEqual([result.code, result.stderr], [0, '']);
@@ -111,6 +111,21 @@ describe('bop uninstall', () => {
     assert.deepEqual(JSON.parse(result.stdout), { removed: [path, catalog, check], kept: [config] });
   });
 
+  test('install.sh が置いた、前の名前の bop のリンクも消す。別のものを指す bop と、リンクでない bop は残す', async () => {
+    const old = join(root, 'bin', 'bop');
+    symlinkSync('banmen', old);
+    assert.deepEqual(JSON.parse((await uninstall(['--json'])).stdout).removed.slice(0, 2), [path, old]);
+    assert.throws(() => lstatSync(old));
+
+    for (const place of [() => symlinkSync('neighbor', old), () => writeFileSync(old, 'other')]) {
+      writeFileSync(path, 'binary');
+      place();
+      assert.deepEqual(JSON.parse((await uninstall(['--json'])).stdout).removed, [path]);
+      assert.equal(readFileSync(old, 'utf8'), 'other');
+      rmSync(old);
+    }
+  });
+
   test('控えも設定も無ければ、本体だけを消したと出す', async () => {
     rmSync(join(root, '.cache'), { recursive: true });
     rmSync(join(root, '.config'), { recursive: true });
@@ -120,7 +135,7 @@ describe('bop uninstall', () => {
     }
   });
 
-  test('banmen のディレクトリに bop の書いていないファイルがあれば、それとディレクトリを残す', async () => {
+  test('banmen のディレクトリに banmen の書いていないファイルがあれば、それとディレクトリを残す', async () => {
     const others = [join(dirname(config), 'notes'), join(dirname(check), 'notes')];
     for (const other of others) writeFileSync(other, 'mine');
     assert.equal((await uninstall(['--purge'])).code, 0);
@@ -157,7 +172,7 @@ describe('bop uninstall', () => {
     assert.ok(!existsSync(config));
   });
 
-  test('install.sh で置いた bop でなければ、何も消さずに使い方の誤り', async () => {
+  test('install.sh で置いた banmen でなければ、何も消さずに使い方の誤り', async () => {
     let stderr = '';
     const code = await runUninstall(['--purge'], {
       stdout: () => assert.fail('出力した'),
@@ -213,9 +228,9 @@ describe('bop uninstall', () => {
   });
 });
 
-const binary = process.env.BOP_BIN ? resolve(process.env.BOP_BIN) : undefined;
+const binary = process.env.BANMEN_BIN ? resolve(process.env.BANMEN_BIN) : undefined;
 
-describe('bop uninstall（入口）', () => {
+describe('banmen uninstall（入口）', () => {
   const run = (file: string, args: string[], env: Record<string, string> = {}) =>
     new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
       const options = { env: { PATH: process.env.PATH, HOME: root, ...env } as NodeJS.ProcessEnv };
@@ -250,21 +265,21 @@ describe('bop uninstall（入口）', () => {
   }
 
   test('--help はどこに付けても使い方だけを出し、何も消さない', async () => {
-    const command = binary ? (args: string[]) => ({ file: path, args }) : (args: string[]) => bopCommand(args);
+    const command = binary ? (args: string[]) => ({ file: path, args }) : (args: string[]) => cliCommand(args);
     for (const args of [['--help'], ['--purge', '-h']]) {
       const { file, args: all } = command(['uninstall', ...args]);
       const result = await run(file, all);
       assert.deepEqual([result.code, result.stderr], [0, '']);
-      assert.match(result.stdout, /^Usage: bop uninstall/m);
+      assert.match(result.stdout, /^Usage: banmen uninstall/m);
       assert.ok(existsSync(path) && existsSync(config) && existsSync(check));
     }
   });
 
-  test('install.sh で置いた bop でなければ（ソース、dist/ のバイナリ）、何も消さずに 2', async () => {
-    const command = bopCommand(['uninstall', '--purge']);
-    // BOP_BIN が dist/bop だと自分を消せてしまうので、Release の資産の名前の写しで走らせる
+  test('install.sh で置いた banmen でなければ（ソース、dist/ のバイナリ）、何も消さずに 2', async () => {
+    const command = cliCommand(['uninstall', '--purge']);
+    // BANMEN_BIN が dist/banmen だと自分を消せてしまうので、Release の資産の名前の写しで走らせる
     if (binary) {
-      command.file = join(root, 'bop-linux-x64');
+      command.file = join(root, 'banmen-linux-x64');
       copyFileSync(binary, command.file);
     }
     const result = await run(command.file, command.args);

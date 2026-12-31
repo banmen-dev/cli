@@ -13,7 +13,7 @@ const sample: Config = {
 };
 
 async function inTempDir(run: (dir: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'bop-config-'));
+  const dir = mkdtempSync(join(tmpdir(), 'banmen-config-'));
   try {
     await run(dir);
   } finally {

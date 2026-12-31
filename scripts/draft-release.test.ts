@@ -23,8 +23,8 @@ const SHA = 'a'.repeat(40);
 
 let dir = '';
 before(() => {
-  dir = mkdtempSync(join(tmpdir(), 'bop-draft-'));
-  writeFileSync(join(dir, 'bop-linux-x64'), 'binary');
+  dir = mkdtempSync(join(tmpdir(), 'banmen-draft-'));
+  writeFileSync(join(dir, 'banmen-linux-x64'), 'binary');
   writeFileSync(join(dir, 'install.sh'), 'script');
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -113,7 +113,7 @@ describe('draftRelease', () => {
     assert.deepEqual(await draftRelease(input(), world.request), { skipped: false, url: 'https://example/draft' });
     assert.deepEqual(world.log, [
       `create preparing-${SHA}`,
-      'upload bop-linux-x64',
+      'upload banmen-linux-x64',
       'upload install.sh',
       'ready v0.7.0',
       'delete v0.6.1',
@@ -127,7 +127,7 @@ describe('draftRelease', () => {
     );
     assert.deepEqual(
       ready!.assets.map((asset) => asset.name),
-      ['bop-linux-x64', 'install.sh'],
+      ['banmen-linux-x64', 'install.sh'],
     );
   });
 

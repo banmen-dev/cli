@@ -1,5 +1,5 @@
-// 短いコマンド（bop today など）。人が読む表と文で出し、--json で操作の応答をそのまま出す。
-// 呼ぶ操作の名前はここに持つ。サーバーに増えた操作は、これまでどおり bop call で使える。
+// 短いコマンド（banmen today など）。人が読む表と文で出し、--json で操作の応答をそのまま出す。
+// 呼ぶ操作の名前はここに持つ。サーバーに増えた操作は、これまでどおり banmen call で使える。
 // node の組み込みは import しない（main.ts から Banmen の Workers のテストに入るため）
 import { PAGES, PROFILE_OPTION, TEAM_OPTION, closest, pageText, wantsHelp, type HelpEntry } from './help.ts';
 import {
@@ -46,7 +46,7 @@ export type Context = Parsed & {
   connection: Connection;
   call(operation: string, input?: Json): Promise<Json>;
   print(text: string): void;
-  // --json のときに操作の応答を出す。bop call と同じ形
+  // --json のときに操作の応答を出す。banmen call と同じ形
   printJson(body: Json): void;
 };
 
@@ -220,7 +220,7 @@ function only(context: Context, count: number, command: ShortCommand): string[] 
 }
 
 const today: ShortCommand = {
-  usage: 'bop today',
+  usage: 'banmen today',
   summary: 'Show what you have to do today',
   operations: ['today'],
   everySpace: true,
@@ -277,7 +277,7 @@ function onlyMine(body: Json, ids: ReadonlySet<unknown>): Json {
 }
 
 const list: ShortCommand = {
-  usage: 'bop list [--mine] [--type story|bug|task|meeting] [--space <name>]',
+  usage: 'banmen list [--mine] [--type story|bug|task|meeting] [--space <name>]',
   summary: 'Show the open issues in the backlog of a space',
   operations: ['backlog-tree', 'column-list', 'issue-search', 'my-spaces'],
   options: [
@@ -338,7 +338,7 @@ const list: ShortCommand = {
 };
 
 const search: ShortCommand = {
-  usage: 'bop search <words> [--space <name>]',
+  usage: 'banmen search <words> [--space <name>]',
   summary: 'Search issues by title or key in all your spaces',
   operations: ['issue-search', 'my-spaces'],
   async run(context) {
@@ -375,8 +375,8 @@ const timeOf = (minute: unknown) =>
 const DETAIL = { epic: 'epic-get', story: 'story-get', subtask: 'subtask-detail' } as const;
 
 const show: ShortCommand = {
-  usage: 'bop show <key>',
-  summary: 'Show one issue, for example bop show MAIN-13',
+  usage: 'banmen show <key>',
+  summary: 'Show one issue, for example banmen show MAIN-13',
   operations: ['issue-search', 'column-list', ...Object.values(DETAIL)],
   everySpace: true,
   async run(context) {
@@ -440,7 +440,7 @@ const COMMANDS: ReadonlyMap<string, ShortCommand> = new Map(
 );
 export const SHORT_COMMANDS: readonly string[] = [...COMMANDS.keys(), 'help'];
 
-// bop <コマンド> --help と bop help <コマンド> の文
+// banmen <コマンド> --help と banmen help <コマンド> の文
 function shortPageText(command: ShortCommand): string {
   return pageText({
     summary: command.summary,
@@ -456,7 +456,7 @@ function shortPageText(command: ShortCommand): string {
   });
 }
 
-const TEAM_REQUIRED = 'team is required (give --team, or set it with: bop config set team <slug>)';
+const TEAM_REQUIRED = 'team is required (give --team, or set it with: banmen config set team <slug>)';
 
 const HELP_TAIL = `Options for the commands above:
   --json                 Print the response of the server as JSON
@@ -466,17 +466,17 @@ const HELP_TAIL = `Options for the commands above:
   --no-color             Do not use colors
 
 Other commands:
-  bop help --all         List every operation of the server
-  bop call <operation>   Call any operation, always in JSON
-  bop ops [<operation>]  Show the operations and their schemas in JSON
-  bop config             Set the token, team, and space
-  bop update             Install the newest version of bop
-  bop uninstall          Delete bop and its cache
-  bop mcp                Run the MCP server for AI tools
-  bop version            Show the version (also --version, -v)
-  bop licenses           Show the licenses of the bundled software
+  banmen help --all         List every operation of the server
+  banmen call <operation>   Call any operation, always in JSON
+  banmen ops [<operation>]  Show the operations and their schemas in JSON
+  banmen config             Set the token, team, and space
+  banmen update             Install the newest version of banmen
+  banmen uninstall          Delete banmen and its cache
+  banmen mcp                Run the MCP server for AI tools
+  banmen version            Show the version (also --version, -v)
+  banmen licenses           Show the licenses of the bundled software
 
-Run "bop help <command>" or "bop <command> --help" for the options.
+Run "banmen help <command>" or "banmen <command> --help" for the options.
 
 https://github.com/banmen-dev/cli#readme`;
 
@@ -484,11 +484,11 @@ export function helpText(): string {
   const commands = [...COMMANDS.values()];
   const width = Math.max(...commands.map((command) => command.usage.split(' [')[0]!.length));
   const lines = commands.map((command) => `  ${command.usage.split(' [')[0]!.padEnd(width)}  ${command.summary}`);
-  return `Usage: bop <command>\n\n${lines.join('\n')}\n\n${HELP_TAIL}`;
+  return `Usage: banmen <command>\n\n${lines.join('\n')}\n\n${HELP_TAIL}`;
 }
 
 const help: ShortCommand = {
-  usage: 'bop help [<command>] [--all]',
+  usage: 'banmen help [<command>] [--all]',
   summary: 'Show the commands, or how to use one command',
   operations: [],
   flags: ['all'],
@@ -526,14 +526,14 @@ const optionsOf = (parsed: Parsed): Options => ({
   extra: [],
 });
 
-// 使う操作を一覧から引く。サーバーの操作の名前が変わった後の古い bop では、ここで止まる
+// 使う操作を一覧から引く。サーバーの操作の名前が変わった後の古い banmen では、ここで止まる
 function selectOperations(command: ShortCommand, catalog: readonly CallableOperation[]) {
   const names = command.operations;
   const selected = new Map(catalog.filter((item) => names.includes(item.name)).map((item) => [item.name, item]));
   const missing = names.filter((name) => !selected.has(name));
   if (missing.length > 0)
     throw usage(
-      `this token cannot use ${missing.join(', ')}${command.writes ? ' (writing needs a token that can write)' : ''}, or this bop is too old for the server (try: bop update)`,
+      `this token cannot use ${missing.join(', ')}${command.writes ? ' (writing needs a token that can write)' : ''}, or this banmen is too old for the server (try: banmen update)`,
     );
   return selected;
 }

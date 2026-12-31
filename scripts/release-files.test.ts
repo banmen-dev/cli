@@ -7,7 +7,7 @@ import { checksumsOf, COMPILE_FLAGS, packageRootsOf, TARGETS, thirdPartyNotice, 
 describe('packageRootsOf', () => {
   test('pnpm の置き方と scope 付きの名前から、パッケージの根を重ねずに出し、自分のソースは含めない', () => {
     const roots = packageRootsOf([
-      'bop.ts',
+      'banmen.ts',
       'lib/main.ts',
       'node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js',
       'node_modules/.pnpm/zod@3.25.76/node_modules/zod/index.js',
@@ -30,10 +30,10 @@ describe('packageRootsOf', () => {
 });
 
 describe('thirdPartyNotice', () => {
-  test('bop、Bun の版と出典、パッケージを名前の順に、ライセンス文ごと並べる', () => {
+  test('banmen、Bun の版と出典、パッケージを名前の順に、ライセンス文ごと並べる', () => {
     const text = thirdPartyNotice({
-      bopLicense: 'MIT License bop\n',
-      bopVersion: '0.2.1',
+      cliLicense: 'MIT License banmen\n',
+      cliVersion: '0.2.1',
       bunVersion: '1.3.11',
       bunLicense: 'Bun itself is MIT-licensed.\n\n## JavaScriptCore\n\n本文\n',
       packages: [
@@ -43,7 +43,7 @@ describe('thirdPartyNotice', () => {
     });
     assert.ok(text.includes('## Bun 1.3.11'));
     assert.ok(text.includes('https://github.com/oven-sh/bun/blob/bun-v1.3.11/LICENSE.md'));
-    for (const part of ['MIT License bop', 'Bun itself is MIT-licensed.', 'ajv の文', 'zod の文'])
+    for (const part of ['MIT License banmen', 'Bun itself is MIT-licensed.', 'ajv の文', 'zod の文'])
       assert.ok(text.includes(part));
     assert.ok(text.indexOf('## ajv@8.17.1（MIT）') < text.indexOf('## zod@3.25.76（MIT）'));
     assert.ok(text.endsWith('\n'));
@@ -52,10 +52,10 @@ describe('thirdPartyNotice', () => {
     assert.ok(!/^## JavaScriptCore$/m.test(text));
   });
 
-  test('LGPL の部分を差し替えて作り直す案内に、bop と Bun のソースの版つきの入手先、WebKit の指定の場所、手順、コンパイルのフラグを書く', () => {
+  test('LGPL の部分を差し替えて作り直す案内に、banmen と Bun のソースの版つきの入手先、WebKit の指定の場所、手順、コンパイルのフラグを書く', () => {
     const text = thirdPartyNotice({
-      bopLicense: 'MIT License bop\n',
-      bopVersion: '0.2.1',
+      cliLicense: 'MIT License banmen\n',
+      cliVersion: '0.2.1',
       bunVersion: '1.3.11',
       bunLicense: 'Bun itself is MIT-licensed.\n',
       packages: [],
@@ -73,7 +73,7 @@ describe('thirdPartyNotice', () => {
     ])
       assert.ok(text.includes(part), part);
     // 案内は Bun の LICENSE.md より前に置き、利用者が先に読める
-    assert.ok(text.indexOf('## JavaScriptCore と WebKit を差し替えて作り直す') < text.indexOf('## bop\n'));
+    assert.ok(text.indexOf('## JavaScriptCore と WebKit を差し替えて作り直す') < text.indexOf('## banmen\n'));
   });
 });
 
@@ -84,10 +84,10 @@ describe('checksumsOf', () => {
     const hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
     assert.equal(
       checksumsOf([
-        { name: 'bop-linux-x64', bytes: b },
-        { name: 'bop-darwin-arm64', bytes: a },
+        { name: 'banmen-linux-x64', bytes: b },
+        { name: 'banmen-darwin-arm64', bytes: a },
       ]),
-      `${hex(a)}  bop-darwin-arm64\n${hex(b)}  bop-linux-x64\n`,
+      `${hex(a)}  banmen-darwin-arm64\n${hex(b)}  banmen-linux-x64\n`,
     );
   });
 });
@@ -114,10 +114,10 @@ describe('作り方の決まり', () => {
   test('対象は macOS と Linux の x64 と arm64 の4つで、資産名は install.sh の判定と同じ形', () => {
     assert.deepEqual(
       TARGETS.map((target) => target.asset),
-      ['bop-darwin-arm64', 'bop-darwin-x64', 'bop-linux-x64', 'bop-linux-arm64'],
+      ['banmen-darwin-arm64', 'banmen-darwin-x64', 'banmen-linux-x64', 'banmen-linux-arm64'],
     );
     const install = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
-    assert.ok(install.includes('asset="bop-${os}-${arch}"'));
+    assert.ok(install.includes('asset="banmen-${os}-${arch}"'));
   });
 
   test('実行した場所の dotenv 形式のファイルと bunfig.toml を読まない指定を付ける', () => {
