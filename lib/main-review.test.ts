@@ -137,7 +137,7 @@ describe('URL とトークンは同じ出どころから取る', () => {
     [
       'BANMEN_TOKEN だけ',
       { BANMEN_TOKEN: TOKEN_ENV },
-      'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (set BANMEN_URL and BANMEN_TOKEN together)',
+      'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (run `unset BANMEN_TOKEN` to use the profile, or set BANMEN_URL and BANMEN_TOKEN together)',
     ],
   ] as const) {
     test(`${label}を設定すると 2 で、値を出さず、送らない`, async () => {

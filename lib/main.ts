@@ -405,7 +405,7 @@ async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
 export const AMBIGUOUS_TEAM = 'use --team /me for personal or --team ~me for the former shared team';
 const PAIR_MESSAGE = 'set both BANMEN_URL and BANMEN_TOKEN';
 const ENV_TOKEN_ONLY_MESSAGE =
-  'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (set BANMEN_URL and BANMEN_TOKEN together)';
+  'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (run `unset BANMEN_TOKEN` to use the profile, or set BANMEN_URL and BANMEN_TOKEN together)';
 
 // URL とトークンは同じ出どころから取る。
 // - BANMEN_URL があれば BANMEN_TOKEN も要る（設定のトークンを、明示した別のサーバーへ送らない）
