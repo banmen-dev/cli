@@ -38,8 +38,9 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` の版�
 
 - `main` に直接コミットも push もしない。変更は PR を通し、CI を通す
 - 出力、終了コード、URL とトークンの扱いを変えるときは、同じ PR で `README.md` も直す
-- `package.json` の `exports` に出す3つ（`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）と、そこから取り込む `lib/short.ts`、`lib/short-write.ts`、`lib/view.ts` は、Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
+- `package.json` の `exports` に出す3つ（`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）と、そこから取り込む `lib/help.ts`、`lib/short.ts`、`lib/short-write.ts`、`lib/view.ts` は、Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
 - 短いコマンド（`lib/short.ts`、書くものは `lib/short-write.ts`）は、呼ぶ操作の名前と応答の項目を持つ。`--json` は操作の応答をそのまま出し、形を作り替えない。サーバーから来た文を端末に出すときは `lib/view.ts` を通す（制御文字を取り除く）
+- コマンドとオプションを足すときは `--help` の文も直す（短いコマンドは `ShortCommand` の `options`、ほかは `lib/help.ts` の `PAGES`）
 - どの出力にもトークンと設定の中身を出さない。誤りの message に URL やトークンを入れない
 - 配布済みの `bop update` は、`releases/latest` の転送先（`/releases/tag/v<版>`）で版を知り、その版の `install.sh` を `sh -c` で走らせる。渡すのは `BOP_INSTALL_DIR` と `BOP_VERSION` だけ。タグの形、資産の `install.sh` の名前、この2つの環境変数の意味、失敗したら前の `bop` を残すことを変えると、古い `bop` が更新できなくなる
 - 版は `package.json` の `version` の1か所から読む（`lib/version.ts` が JSON の import で読む）。値はリリースのワークフローだけが書き、PR では変えない。`bop update` の「もう最新」のテストは、正式な版が書いてあるときだけ走る（リリースのワークフロー）
