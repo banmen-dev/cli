@@ -30,7 +30,7 @@ const configHome = xdgHome(process.env.XDG_CONFIG_HOME, '.config');
 const cacheHome = xdgHome(process.env.XDG_CACHE_HOME, '.cache');
 // 置き場所は、コマンド名が bop だったとき（0.8.0 まで）から変えない。入れ替えても設定とトークンがそのまま使える
 const configPath = `${configHome}/banmen/config.json`;
-// 控え。どれも、下の banmen uninstall の caches に並べて消す
+// キャッシュ。どれも、下の banmen uninstall の caches に並べて消す
 const catalogDir = `${cacheHome}/banmen/operations`;
 const updateCheckPath = `${cacheHome}/banmen/update-check`;
 const argv = process.argv.slice(2);

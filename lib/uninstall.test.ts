@@ -47,7 +47,7 @@ beforeEach(async () => {
   writeFileSync(join(root, 'bin', 'neighbor'), 'other');
   writeFileSync(join(root, '.zshrc'), 'export PATH="$HOME/bin:$PATH"\n');
   writeFileSync(config, CONFIG, { mode: 0o600 });
-  // 控えは、banmen が実際に書く形で置く
+  // キャッシュは、banmen が実際に書く形で置く
   await fileCatalogStore(catalog).write('ab', '{}');
   await claimCheck(check);
 });
@@ -79,7 +79,7 @@ function assertUntouched(): void {
 }
 
 describe('banmen uninstall', () => {
-  test('本体と控えを消し、設定は残して場所と消し方を出す。隣のファイルとシェルの設定には触れない', async () => {
+  test('本体とキャッシュを消し、設定は残して場所と消し方を出す。隣のファイルとシェルの設定には触れない', async () => {
     const result = await uninstall();
     assert.deepEqual([result.code, result.stderr], [0, '']);
     assert.equal(
@@ -126,7 +126,7 @@ describe('banmen uninstall', () => {
     }
   });
 
-  test('控えも設定も無ければ、本体だけを消したと出す', async () => {
+  test('キャッシュも設定も無ければ、本体だけを消したと出す', async () => {
     rmSync(join(root, '.cache'), { recursive: true });
     rmSync(join(root, '.config'), { recursive: true });
     for (const args of [[], ['--purge']]) {
@@ -152,7 +152,7 @@ describe('banmen uninstall', () => {
     assert.throws(() => lstatSync(config));
   });
 
-  test('控えの置き場所がシンボリックリンクなら、リンクだけを消し、先の中身は残す', async () => {
+  test('キャッシュの置き場所がシンボリックリンクなら、リンクだけを消し、先の中身は残す', async () => {
     const real = join(root, 'elsewhere');
     mkdirSync(real);
     writeFileSync(join(real, 'keep'), '');
@@ -201,7 +201,7 @@ describe('banmen uninstall', () => {
     }
   });
 
-  test('本体を消せない場所なら、控えと設定にも触れずに uninstall_failed で 1', { skip }, async () => {
+  test('本体を消せない場所なら、キャッシュと設定にも触れずに uninstall_failed で 1', { skip }, async () => {
     chmodSync(dirname(path), 0o555);
     try {
       const result = await uninstall(['--purge']);
@@ -245,7 +245,7 @@ describe('banmen uninstall（入口）', () => {
       chmodSync(path, 0o755);
     });
 
-    test('単体バイナリが、リンクから呼ばれても自分の実体を消し、既定の置き場所の控えと設定を扱う', async () => {
+    test('単体バイナリが、リンクから呼ばれても自分の実体を消し、既定の置き場所のキャッシュと設定を扱う', async () => {
       symlinkSync(path, join(root, 'link'));
       const result = await run(join(root, 'link'), ['uninstall', '--json']);
       assert.equal(result.code, 0, result.stderr);

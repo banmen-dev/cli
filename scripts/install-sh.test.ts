@@ -27,7 +27,7 @@ let assets: string;
 let shims: string;
 let installDir: string;
 
-// 資産ごとに、自分の名前を版として答える偽のバイナリを置く
+// 資産ごとに、自分の名前をバージョンとして答える偽のバイナリを置く
 function writeAssets(dir: string): void {
   mkdirSync(dir, { recursive: true });
   for (const { asset } of TARGETS) writeFileSync(join(dir, asset), `#!/bin/sh\necho ${asset}\n`);
@@ -131,12 +131,12 @@ describe('落とす先の URL', () => {
       base: 'https://github.com/banmen-dev/cli/releases/latest/download',
     },
     {
-      label: 'BANMEN_VERSION はその版の Release',
+      label: 'BANMEN_VERSION はそのバージョンの Release',
       env: { BANMEN_VERSION: '0.2.0' },
       base: 'https://github.com/banmen-dev/cli/releases/download/v0.2.0',
     },
     {
-      label: 'BANMEN_VERSION の rc の版もそのまま',
+      label: 'BANMEN_VERSION の rc のバージョンもそのまま',
       env: { BANMEN_VERSION: '0.2.0-rc.1' },
       base: 'https://github.com/banmen-dev/cli/releases/download/v0.2.0-rc.1',
     },
@@ -406,7 +406,7 @@ describe('前の名前（bop）からの入れ替え', () => {
     assert.equal(readFileSync(join(installDir, 'bop'), 'utf8'), old);
   });
 
-  test('名前を変える前の版を選んだら、その版の install.sh を案内して止まる', async () => {
+  test('名前を変える前のバージョンを選んだら、そのバージョンの install.sh を案内して止まる', async () => {
     const sums = readFileSync(join(assets, 'checksums.txt'), 'utf8').replaceAll('  banmen-', '  bop-');
     writeFileSync(join(assets, 'checksums.txt'), sums);
     const result = await install({ ...linux, BANMEN_VERSION: '0.8.0' });

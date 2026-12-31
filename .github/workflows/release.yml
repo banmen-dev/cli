@@ -1,6 +1,6 @@
 name: release
 
-# main への push のたびに、次の版の資産を作って確かめ、下書きの Release に載せる。人がその下書きを publish すると、そのまま出る。
+# main への push のたびに、次のバージョンの資産を作って確かめ、下書きの Release に載せる。人がその下書きを publish すると、そのまま出る。
 # 公開した Release には後から資産を足せない（リポジトリの immutable releases）ので、publish の後に動くものは置かない。
 # PR では作って確かめるところまで走る
 on:
@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  # 前の Release から後にマージした PR のタイトルで、次の版とノートを決める（.github/release-drafter.yml）
+  # 前の Release から後にマージした PR のタイトルで、次のバージョンとノートを決める（.github/release-drafter.yml）
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -68,7 +68,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: 次の版を package.json に書く
+      - name: 次のバージョンを package.json に書く
         run: node scripts/set-version.ts "$VERSION"
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -123,7 +123,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: 次の版を package.json に書く
+      - name: 次のバージョンを package.json に書く
         run: node scripts/set-version.ts "$VERSION"
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -158,7 +158,7 @@ jobs:
           node scripts/smoke.ts -- docker run --rm -i --network host -e BANMEN_URL -e BANMEN_TOKEN -e HOME=/tmp \
             -v "$PWD/dist/$ASSET:/usr/local/bin/banmen:ro" "$IMAGE" banmen
         env:
-          # 版を固定し、Debian の次の版で結果が変わらないようにする
+          # バージョンを固定し、Debian の次のバージョンで結果が変わらないようにする
           IMAGE: debian:13-slim
 
       - name: install.sh で入れる
@@ -167,8 +167,8 @@ jobs:
           test "$("$RUNNER_TEMP/bin/banmen" --version)" = "$(node -p 'require("./package.json").version')"
           cmp "$RUNNER_TEMP/bin/banmen" "dist/$ASSET"
 
-      # 0.8.0 までのコマンド名は bop。公開済みの bop に、この資産へ自分を更新させ、bop と banmen の両方が新しい版で動くことを確かめる。
-      # 0.6.1 は bop update を持つ、資産のある最初の版
+      # 0.8.0 までのコマンド名は bop。公開済みの bop に、この資産へ自分を更新させ、bop と banmen の両方が新しいバージョンで動くことを確かめる。
+      # 0.6.1 は bop update を持つ、資産のある最初のバージョン
       - name: 公開済みの bop から上がれる
         run: |
           version=$(node -p 'require("./package.json").version')

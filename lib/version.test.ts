@@ -1,4 +1,4 @@
-// banmen --version と、版の置き場所が package.json と食い違わないこと
+// banmen --version と、バージョンの置き場所が package.json と食い違わないこと
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { main, type CliDeps } from './main.ts';
 import { VERSION } from './version.ts';
 
-// version.ts が版を直書きせず package.json から読むことを、別の版の package.json の隣に写して確かめる
+// version.ts がバージョンを直書きせず package.json から読むことを、別のバージョンの package.json の隣に写して確かめる
 test('lib/version.ts は隣の package.json の version を読む（直書きしない）', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'banmen-version-'));
   try {
@@ -46,13 +46,13 @@ function world() {
   return { deps, output: () => ({ stdout, stderr, fetched }) };
 }
 
-test('lib/version.ts の版は package.json の version と同じ', async () => {
+test('lib/version.ts のバージョンは package.json の version と同じ', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   assert.equal(VERSION, pkg.version);
 });
 
 for (const flag of ['--version', '-v']) {
-  test(`banmen ${flag} は設定もトークンも無いまま版を1行出して 0 で、どこにも送らない`, async () => {
+  test(`banmen ${flag} は設定もトークンも無いままバージョンを1行出して 0 で、どこにも送らない`, async () => {
     const w = world();
     assert.equal(await main([flag], w.deps), 0);
     assert.deepEqual(w.output(), { stdout: `${VERSION}\n`, stderr: '', fetched: false });

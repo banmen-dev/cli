@@ -1,12 +1,12 @@
-# 下書きの Release の版とノートの決め方（CLAUDE.md の「リリース」）。
-# .github/workflows/release.yml が、書き込まない形（dry-run）で走らせて版とノートだけを受け取り、下書きは scripts/draft-release.ts が置く
+# 下書きの Release のバージョンとノートの決め方（CLAUDE.md の「リリース」）。
+# .github/workflows/release.yml が、書き込まない形（dry-run）で走らせてバージョンとノートだけを受け取り、下書きは scripts/draft-release.ts が置く
 
 name-template: 'v$RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
 
 # 前に出した Release から後にマージした PR を、タイトルの種別で分ける。ラベルは付けない。
 # 上から順に見る。exclusive で、1つの PR は先に当たった節にだけ並ぶ。
-# 版の上げ方は、当たった節の semver-increment のうち一番大きいもの。どれにも当たらなければ patch
+# バージョンの上げ方は、当たった節の semver-increment のうち一番大きいもの。どれにも当たらなければ patch
 categories:
   - title: '新しい機能'
     semver-increment: minor

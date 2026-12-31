@@ -1,4 +1,4 @@
-// banmen uninstall（install.sh で置いた banmen と、banmen が書いた控えを消す）。設定ファイルは API トークンを持つので、--purge を付けない限り残し、
+// banmen uninstall（install.sh で置いた banmen と、banmen が書いたキャッシュを消す）。設定ファイルは API トークンを持つので、--purge を付けない限り残し、
 // 場所を知らせる。設定の中身は読まず、何も送らない。シェルの設定ファイルと、banmen が作っていないファイルには触れない
 import { CliError, reportOf, usage } from './main.ts';
 import { lstat, realpath, rm, rmdir, unlink } from 'node:fs/promises';
@@ -10,7 +10,7 @@ export type UninstallDeps = {
   // install.sh で置いた単体バイナリの実体（installedBinary の path）。それ以外（Node でソースから動かしたときなど）は undefined
   installed: string | undefined;
   config: string;
-  // 控え。banmen が書いたものだけを並べる。どれも同じディレクトリの直下に置く
+  // キャッシュ。banmen が書いたものだけを並べる。どれも同じディレクトリの直下に置く
   caches: readonly string[];
 };
 
@@ -50,7 +50,7 @@ async function uninstall(purge: boolean, deps: UninstallDeps): Promise<{ removed
     throw usage('only the banmen placed by install.sh can uninstall itself; remove this one the way you installed it');
   // 本体を消すとリンクの先を確かめられないので、先に見ておく
   const link = await oldNameLink(deps.installed);
-  // 本体を先に消す。消せない場所なら、控えと設定に触れずに止まる
+  // 本体を先に消す。消せない場所なら、キャッシュと設定に触れずに止まる
   try {
     await unlink(deps.installed);
   } catch (error) {

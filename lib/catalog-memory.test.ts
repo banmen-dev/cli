@@ -1,4 +1,4 @@
-// 操作の一覧の控え。控えがあれば一覧を取らずに呼び、古くなったら取り直すこと
+// 操作の一覧のキャッシュ。キャッシュがあれば一覧を取らずに呼び、古くなったら取り直すこと
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { main, type CatalogStore, type CliDeps, type Connection } from './main.ts';
@@ -69,7 +69,7 @@ function world(store: CatalogStore | undefined) {
 const GET = '/api/lantern-get';
 
 describe('banmen call', () => {
-  test('2回目は一覧を取らず、控えの Schema で引数の型を決める', async () => {
+  test('2回目は一覧を取らず、キャッシュの Schema で引数の型を決める', async () => {
     const { run } = world(memoryStore().store);
     assert.deepEqual((await run('call', 'lantern-get')).paths, [LIST, GET]);
     const second = await run('call', 'lantern-get', '--count', '3');
@@ -84,7 +84,7 @@ describe('banmen call', () => {
     assert.deepEqual((await run('call', 'lantern-get')).paths, [LIST, GET]);
   });
 
-  test('応答の版が変わったら控えを捨て、次に取り直す。送った操作は送り直さない', async () => {
+  test('応答のバージョンが変わったらキャッシュを捨て、次に取り直す。送った操作は送り直さない', async () => {
     const { files, store } = memoryStore();
     const { run, server } = world(store);
     await run('call', 'lantern-get');
@@ -95,7 +95,7 @@ describe('banmen call', () => {
     assert.deepEqual((await run('call', 'lantern-get')).paths, [GET]);
   });
 
-  test('操作が誤りで終わっても、版が変わっていれば控えを捨てる', async () => {
+  test('操作が誤りで終わっても、バージョンが変わっていればキャッシュを捨てる', async () => {
     const { files, store } = memoryStore();
     const { run, server } = world(store);
     await run('call', 'lantern-get');
@@ -107,7 +107,7 @@ describe('banmen call', () => {
     assert.equal(files.size, 0);
   });
 
-  test('版の無い応答（途中のプロキシの誤りなど）では控えを捨てない', async () => {
+  test('バージョンの無い応答（途中のプロキシの誤りなど）ではキャッシュを捨てない', async () => {
     const { files, store } = memoryStore();
     const { run, server } = world(store);
     await run('call', 'lantern-get');
@@ -117,7 +117,7 @@ describe('banmen call', () => {
     assert.equal(files.size, 1);
   });
 
-  test('控えに無い操作と項目は、取り直してから判断する', async () => {
+  test('キャッシュに無い操作と項目は、取り直してから判断する', async () => {
     const { run, server } = world(memoryStore().store);
     await run('call', 'lantern-get');
     server.operations = [operation('lantern-get', { color: { type: 'string' } }), operation('lantern-new')];
@@ -131,7 +131,7 @@ describe('banmen call', () => {
     assert.deepEqual(none.paths, [LIST]);
   });
 
-  test('控えの Schema で一部の項目を変換した後に取り直しても、入力は新しい Schema だけで作る', async () => {
+  test('キャッシュの Schema で一部の項目を変換した後に取り直しても、入力は新しい Schema だけで作る', async () => {
     const { run, server } = world(memoryStore().store);
     await run('call', 'lantern-get');
     server.operations = [operation('lantern-get', { count: { type: 'string' }, color: { type: 'string' } })];
@@ -140,7 +140,7 @@ describe('banmen call', () => {
   });
 
   for (const version of ['dev', 'v1.0.0-rc.1', undefined]) {
-    test(`Release の版でないサーバー（${version ?? '版なし'}）の一覧は控えない`, async () => {
+    test(`Release のバージョンでないサーバー（${version ?? 'バージョンなし'}）の一覧はキャッシュしない`, async () => {
       const { files, store } = memoryStore();
       const { run, server } = world(store);
       server.version = version;
@@ -149,7 +149,7 @@ describe('banmen call', () => {
     });
   }
 
-  test('トークンか接続先が違えば、別の控えになる。トークンは鍵にも中身にも出ない', async () => {
+  test('トークンか接続先が違えば、別のキャッシュになる。トークンは鍵にも中身にも出ない', async () => {
     const { files, store } = memoryStore();
     const { run, env } = world(store);
     await run('call', 'lantern-get');
@@ -166,7 +166,7 @@ describe('banmen call', () => {
   });
 
   for (const broken of ['{', 'null', '{"version":"v1.0.0"}', '{"operations":[]}']) {
-    test(`壊れた控え（${broken}）は無いものとして取り直す`, async () => {
+    test(`壊れたキャッシュ（${broken}）は無いものとして取り直す`, async () => {
       const { files, store } = memoryStore();
       const { run } = world(store);
       await run('call', 'lantern-get');
@@ -177,7 +177,7 @@ describe('banmen call', () => {
     });
   }
 
-  test('控えの読み書きと削除に失敗しても、結果は変わらない', async () => {
+  test('キャッシュの読み書きと削除に失敗しても、結果は変わらない', async () => {
     const fail = async () => Promise.reject(new Error('EACCES'));
     const { run } = world({ read: fail, write: fail, remove: fail });
     const result = await run('call', 'lantern-get');
@@ -191,7 +191,7 @@ describe('banmen call', () => {
     assert.equal(files.size, 1);
   });
 
-  test('banmen の知らない範囲の操作は、控えから読んでも使えない', async () => {
+  test('banmen の知らない範囲の操作は、キャッシュから読んでも使えない', async () => {
     const { run, server } = world(memoryStore().store);
     server.operations.push(operation('lantern-far', {}, { scope: 'galaxy' }));
     await run('call', 'lantern-get');
@@ -199,7 +199,7 @@ describe('banmen call', () => {
   });
 });
 
-test('banmen ops は控えがあってもサーバーから取り、控えを書き直す', async () => {
+test('banmen ops はキャッシュがあってもサーバーから取り、キャッシュを書き直す', async () => {
   const { run, server } = world(memoryStore().store);
   await run('call', 'lantern-get');
   server.operations.push(operation('lantern-new'));
@@ -212,7 +212,7 @@ test('banmen ops は控えがあってもサーバーから取り、控えを書
 describe('banmen mcp', () => {
   const connection: Connection = { url: URL_MAIN, token: TOKEN };
 
-  test('道具の呼び出しは tools/list の控えを使い、tools/list はいつも取る', async () => {
+  test('道具の呼び出しは tools/list のキャッシュを使い、tools/list はいつも取る', async () => {
     const { deps, calls } = world(memoryStore().store);
     await listTools(deps, connection);
     await callTool(deps, connection, 'lantern-get', {});
@@ -224,7 +224,7 @@ describe('banmen mcp', () => {
     );
   });
 
-  test('控えから選ぶときも、--allow-write 無しでは書き込みの操作を断る', async () => {
+  test('キャッシュから選ぶときも、--allow-write 無しでは書き込みの操作を断る', async () => {
     const { deps, calls, server } = world(memoryStore().store);
     server.operations.push(operation('lantern-light', {}, { mode: 'write' }));
     await listTools(deps, connection);

@@ -6,9 +6,9 @@ import { VERSION } from './version.ts';
 
 const RELEASES = 'https://github.com/banmen-dev/cli/releases';
 const NEWER = '99.1.2';
-// releases/latest は正式な版だけを指す。ソースの版（0.0.0-dev）とプレリリースより古い正式な版や同じ版は作れないので、
-// 「もう最新」のテストは飛ばす。PR と main のリリースのワークフローが、次の版を書いてから走らせる
-const skip = VERSION.includes('-') ? 'package.json の version が正式な版でない' : false;
+// releases/latest は正式なバージョンだけを指す。ソースのバージョン（0.0.0-dev）とプレリリースより古い正式なバージョンや同じバージョンは作れないので、
+// 「もう最新」のテストは飛ばす。PR と main のリリースのワークフローが、次のバージョンを書いてから走らせる
+const skip = VERSION.includes('-') ? 'package.json の version が正式なバージョンでない' : false;
 const TOKEN = `bnp_${'U'.repeat(43)}`;
 
 type Sent = { url: string; method: string; redirect: string | undefined; headers: Record<string, string> };
@@ -73,7 +73,7 @@ const refuse = () => {
   throw new TypeError(`fetch failed ${TOKEN}`);
 };
 
-describe('版の比べ方', () => {
+describe('バージョンの比べ方', () => {
   for (const [latest, current, expected] of [
     ['0.5.1', '0.5.0', true],
     ['0.10.0', '0.9.9', true],
@@ -90,7 +90,7 @@ describe('版の比べ方', () => {
 });
 
 describe('banmen update', () => {
-  test('最新の版の install.sh をその版を指して走らせる。--json は結果を JSON で出す', async () => {
+  test('最新のバージョンの install.sh をそのバージョンを指して走らせる。--json は結果を JSON で出す', async () => {
     const w = world();
     assert.equal(await runUpdate(['--json'], w.deps), 0);
     assert.deepEqual(
@@ -100,7 +100,7 @@ describe('banmen update', () => {
         { url: `${RELEASES}/download/v${NEWER}/install.sh`, method: 'GET', redirect: undefined },
       ],
     );
-    // 使っている版とトークンは送らない
+    // 使っているバージョンとトークンは送らない
     for (const { headers } of w.sent) assert.deepEqual(headers, { 'user-agent': 'banmen' });
     assert.deepEqual(w.installs, [{ script: '# install.sh\n', version: NEWER }]);
     assert.equal(w.output().stderr, '');
@@ -114,7 +114,7 @@ describe('banmen update', () => {
 
   for (const latest of [VERSION, '0.0.1']) {
     test(
-      `最新の版が ${latest === VERSION ? '同じ' : '古い'}なら、何も落とさず updated: false で 0`,
+      `最新のバージョンが ${latest === VERSION ? '同じ' : '古い'}なら、何も落とさず updated: false で 0`,
       { skip },
       async () => {
         const w = world({ latest: () => latestIs(latest) });
@@ -173,7 +173,7 @@ describe('banmen update', () => {
     }
   });
 
-  test('最新の版を読めない応答と、install.sh を落とせない応答は update_failed で 1。何も走らせない', async () => {
+  test('最新のバージョンを読めない応答と、install.sh を落とせない応答は update_failed で 1。何も走らせない', async () => {
     for (const options of [
       { latest: () => new Response(null, { status: 429 }) },
       { latest: () => new Response(null, { status: 302, headers: { Location: `${RELEASES}` } }) },
@@ -195,7 +195,7 @@ describe('banmen update', () => {
     assert.equal(w.output().stdout, '');
   });
 
-  test('BANMEN_DOWNLOAD_URL があれば版を比べず、そこの install.sh を走らせ、公式でないことを出す', async () => {
+  test('BANMEN_DOWNLOAD_URL があればバージョンを比べず、そこの install.sh を走らせ、公式でないことを出す', async () => {
     const w = world({ env: { BANMEN_DOWNLOAD_URL: 'https://mirror.example/banmen' } });
     assert.equal(await runUpdate([], w.deps), 0);
     assert.deepEqual(
@@ -219,7 +219,7 @@ describe('banmen update', () => {
   });
 });
 
-describe('新しい版のお知らせ', () => {
+describe('新しいバージョンのお知らせ', () => {
   const NOTICE = `\nA new version of banmen is available: ${VERSION} -> ${NEWER}. Run "banmen update" to install it.\n`;
 
   for (const [command, code] of [
@@ -272,7 +272,7 @@ describe('新しい版のお知らせ', () => {
     });
   }
 
-  test('間が空いていないときと、控えを書けないときは、何も送らない', async () => {
+  test('間が空いていないときと、キャッシュを書けないときは、何も送らない', async () => {
     for (const claim of [async () => false, () => Promise.reject(new Error('read-only'))]) {
       const w = world({ interactive: true, claim });
       assert.equal(await withUpdateNotice('ops', w.deps, async () => 0), 0);
@@ -281,7 +281,7 @@ describe('新しい版のお知らせ', () => {
     }
   });
 
-  test('新しい版が無い、つながらない、読めない応答のときは、何も出さず終了コードも変えない', async () => {
+  test('新しいバージョンが無い、つながらない、読めない応答のときは、何も出さず終了コードも変えない', async () => {
     for (const latest of [() => latestIs(VERSION), refuse, () => new Response(null, { status: 500 })]) {
       const w = world({ interactive: true, latest });
       assert.equal(await withUpdateNotice('ops', w.deps, async () => 0), 0);

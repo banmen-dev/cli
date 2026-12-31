@@ -27,7 +27,7 @@ export type DraftInput = {
 };
 
 const BOT = 'github-actions[bot]';
-// 資産がそろうまでの下書きの名前。間違えて publish しても、版のタグを使わず、プレリリースなので releases/latest も動かない
+// 資産がそろうまでの下書きの名前。間違えて publish しても、バージョンのタグを使わず、プレリリースなので releases/latest も動かない
 const PREPARING = 'preparing-';
 
 export async function draftRelease(
@@ -62,7 +62,7 @@ export async function draftRelease(
     }
   }
 
-  // 走っている間に人が前の下書きを publish すると、同じ版はもう出せない（公開した Release は変えられない）
+  // 走っている間に人が前の下書きを publish すると、同じバージョンはもう出せない（公開した Release は変えられない）
   async function requireUnusedTag(): Promise<void> {
     const refs = await call<{ ref: string }[]>('GET', `${base}/git/matching-refs/tags/${input.tag}`);
     if (refs.some((ref) => ref.ref === `refs/tags/${input.tag}`))
@@ -103,7 +103,7 @@ export async function draftRelease(
   if (names.length === 0 || assets.length !== names.length || complete.length !== names.length)
     throw new Error(`下書きの資産がそろっていない（${complete.length}/${names.length}）`);
 
-  // 名前を次の版に替える1回の書き換えで、publish できる下書きになる。前の下書きは、替えた後に消す
+  // 名前を次のバージョンに替える1回の書き換えで、publish できる下書きになる。前の下書きは、替えた後に消す
   await requireUnusedTag();
   const ready = await call<Release>(
     'PATCH',

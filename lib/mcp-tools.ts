@@ -114,7 +114,7 @@ export type McpOptions = { allowWrite?: boolean };
 const visible = (operation: CallableOperation, options: McpOptions) =>
   operation.name !== 'feedback-submit' && (options.allowWrite === true || operation.mode === 'read');
 
-// tools/list のたびに操作の一覧をサーバーから取る（控えを使わない。説明が要り、足された操作をすぐ出すため）。取れないときは ApiCliError か CliError を投げる
+// tools/list のたびに操作の一覧をサーバーから取る（キャッシュを使わない。説明が要り、足された操作をすぐ出すため）。取れないときは ApiCliError か CliError を投げる
 export async function listTools(deps: CliDeps, connection: Connection, options: McpOptions = {}): Promise<McpTool[]> {
   return (await catalogFor(deps, connection))
     .filter((operation) => visible(operation, options))
@@ -122,7 +122,7 @@ export async function listTools(deps: CliDeps, connection: Connection, options: 
 }
 
 // 失敗は isError の結果にして返す（投げない）。API のエラーは {"status", "error", "cf_ray"} の JSON（cf_ray は応答にあるときだけ）、そのほかは {"error": {"code", "message"}}。
-// 一覧に無い操作（無い操作と、このトークンでは呼べない操作）は、呼ぶ前に断る。一覧は控えがあればそれを使う
+// 一覧に無い操作（無い操作と、このトークンでは呼べない操作）は、呼ぶ前に断る。一覧はキャッシュがあればそれを使う
 export async function callTool(
   deps: CliDeps,
   connection: Connection,

@@ -1,9 +1,9 @@
-// 操作の一覧の控えのストア。接続先とトークンの組ごとに1ファイル。消えても取り直すだけの、キャッシュの置き場所に置く
+// 操作の一覧のキャッシュのストア。接続先とトークンの組ごとに1ファイル。消えても取り直すだけの、キャッシュの置き場所に置く
 import type { CatalogStore } from './main.ts';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// サーバーの版が変われば banmen が消すので、期限は念のため。使わなくなったトークンの控えを残さないためにも使う
+// サーバーのバージョンが変われば banmen が消すので、期限は念のため。使わなくなったトークンのキャッシュを残さないためにも使う
 export const CATALOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 
@@ -11,7 +11,7 @@ const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 
 
 async function isExpired(path: string): Promise<boolean> {
   const age = Date.now() - (await stat(path)).mtimeMs;
-  // 時計が戻って更新日時が先になったものも、いつの控えか分からないので使わない。
+  // 時計が戻って更新日時が先になったものも、いつのキャッシュか分からないので使わない。
   // 書いた直後の更新日時は Date.now() よりわずかに先になりうるので、少しのずれは許す
   return age < -CLOCK_SKEW_MS || age >= CATALOG_MAX_AGE_MS;
 }
