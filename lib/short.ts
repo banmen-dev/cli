@@ -1,6 +1,7 @@
 // 短いコマンド（bop today など）。人が読む表と文で出し、--json で操作の応答をそのまま出す。
 // 呼ぶ操作の名前はここに持つ。サーバーに増えた操作は、これまでどおり bop call で使える。
 // node の組み込みは import しない（main.ts から Banmen の Workers のテストに入るため）
+import { PAGES, PROFILE_OPTION, TEAM_OPTION, closest, pageText, wantsHelp, type HelpEntry } from './help.ts';
 import {
   AMBIGUOUS_TEAM,
   ApiCliError,
@@ -10,6 +11,7 @@ import {
   connectionOf,
   prepareCall,
   reportOf,
+  splitOption,
   usage,
   type CallableOperation,
   type CliDeps,
@@ -28,7 +30,9 @@ export type ShortCommand = {
   // 使う操作。1つでも一覧に無ければ、何も送らずに止める
   operations: readonly string[];
   writes?: true;
-  // --json、--team、--space、--profile のほかに受けるオプション
+  // --help に出す、このコマンドだけのオプションの説明
+  options?: readonly HelpEntry[];
+  // --json、--no-color、--team、--space、--profile のほかに受けるオプション
   values?: readonly string[];
   flags?: readonly string[];
   // 入っている全部のスペースを見るので、--space を黙って無視せずに断る（設定と環境変数の既定は使わないだけ）
@@ -47,6 +51,7 @@ export type Context = Parsed & {
 };
 
 const GLOBAL_VALUES = ['team', 'space', 'profile'];
+const GLOBAL_FLAGS = ['json', 'no-color'];
 const ISSUE_KEY = /^[A-Za-z]+(?:-[A-Za-z]+)*-[1-9]\d*$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ISSUE_TYPES = ['story', 'bug', 'task', 'meeting'];
@@ -66,7 +71,7 @@ export function listOf(body: Json, key: string): Json[] {
 
 function parse(args: readonly string[], command: ShortCommand): Parsed {
   const valueNames = [...GLOBAL_VALUES, ...(command.values ?? [])];
-  const flagNames = ['json', ...(command.flags ?? [])];
+  const flagNames = [...GLOBAL_FLAGS, ...(command.flags ?? [])];
   const parsed: Parsed = { positional: [], values: new Map(), flags: new Set() };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -79,20 +84,24 @@ function parse(args: readonly string[], command: ShortCommand): Parsed {
       parsed.positional.push(arg);
       continue;
     }
-    // = の後ろは出さない（トークンを渡されることがある）
-    const [name, ...assigned] = arg.slice(2).split('=') as [string, ...string[]];
-    if (assigned.length > 0 && [...valueNames, ...flagNames].includes(name))
-      throw usage(`put a space, not "=", after --${name} (usage: ${command.usage})`);
+    const [name, assigned] = splitOption(arg);
     if (parsed.values.has(name) || parsed.flags.has(name)) throw usage(`--${name} is given more than once`);
-    if (flagNames.includes(name)) parsed.flags.add(name);
-    else if (valueNames.includes(name)) {
-      const value = args[++i];
-      if (value === undefined || value.startsWith('--')) throw usage(`--${name} needs a value`);
+    if (flagNames.includes(name)) {
+      if (assigned !== undefined) throw usage(`--${name} takes no value`);
+      parsed.flags.add(name);
+    } else if (valueNames.includes(name)) {
+      const value = assigned ?? args[++i];
+      // = でつないだ値だけは、ハイフン2つで始まってもよい
+      if (value === undefined || (assigned === undefined && value.startsWith('--')))
+        throw usage(`--${name} needs a value`);
       parsed.values.set(name, value);
-    } else
+    } else {
+      const near = closest(name, [...valueNames, ...flagNames, 'help']);
+      const hint = near === undefined ? '' : `did you mean --${near}? `;
       throw usage(
-        `unknown option --${cleanLine(name)} (usage: ${command.usage}; put -- before words that start with a hyphen)`,
+        `unknown option --${cleanLine(name)} (${hint}usage: ${command.usage}; put -- before words that start with a hyphen)`,
       );
+    }
   }
   if (command.everySpace && parsed.values.has('space'))
     throw usage('this command looks in all your spaces and does not take --space');
@@ -271,6 +280,10 @@ const list: ShortCommand = {
   usage: 'bop list [--mine] [--type story|bug|task|meeting] [--space <name>]',
   summary: 'Show the open issues in the backlog of a space',
   operations: ['backlog-tree', 'column-list', 'issue-search', 'my-spaces'],
+  options: [
+    ['--mine', 'Show only your issues and their parents'],
+    ['--type <type>', `Show only one type: ${ISSUE_TYPES.join(', ')}`],
+  ],
   values: ['type'],
   flags: ['mine'],
   async run(context) {
@@ -427,6 +440,22 @@ const COMMANDS: ReadonlyMap<string, ShortCommand> = new Map(
 );
 export const SHORT_COMMANDS: readonly string[] = [...COMMANDS.keys(), 'help'];
 
+// bop <コマンド> --help と bop help <コマンド> の文
+function shortPageText(command: ShortCommand): string {
+  return pageText({
+    summary: command.summary,
+    usage: [command.usage],
+    options: [
+      ...(command.options ?? []),
+      ['--json', 'Print the response of the server as JSON'],
+      TEAM_OPTION,
+      ...(command.everySpace ? [] : [['--space <name>', 'Use this space (name in the URL, or UUID)'] as const]),
+      PROFILE_OPTION,
+      ['--no-color', 'Do not use colors'],
+    ],
+  });
+}
+
 const TEAM_REQUIRED = 'team is required (give --team, or set it with: bop config set team <slug>)';
 
 const HELP_TAIL = `Options for the commands above:
@@ -434,6 +463,7 @@ const HELP_TAIL = `Options for the commands above:
   --team, --space, --profile
                          Choose where to look instead of the defaults
                          (--space is for list, search, and new)
+  --no-color             Do not use colors
 
 Other commands:
   bop help --all         List every operation of the server
@@ -442,10 +472,14 @@ Other commands:
   bop config             Set the token, team, and space
   bop update             Install the newest version of bop
   bop mcp                Run the MCP server for AI tools
+  bop version            Show the version (also --version, -v)
+  bop licenses           Show the licenses of the bundled software
+
+Run "bop help <command>" or "bop <command> --help" for the options.
 
 https://github.com/banmen-dev/cli#readme`;
 
-function helpText(): string {
+export function helpText(): string {
   const commands = [...COMMANDS.values()];
   const width = Math.max(...commands.map((command) => command.usage.split(' [')[0]!.length));
   const lines = commands.map((command) => `  ${command.usage.split(' [')[0]!.padEnd(width)}  ${command.summary}`);
@@ -453,8 +487,8 @@ function helpText(): string {
 }
 
 const help: ShortCommand = {
-  usage: 'bop help [--all]',
-  summary: 'Show the commands',
+  usage: 'bop help [<command>] [--all]',
+  summary: 'Show the commands, or how to use one command',
   operations: [],
   flags: ['all'],
   run: async () => {},
@@ -462,7 +496,17 @@ const help: ShortCommand = {
 
 async function helpCommand(args: readonly string[], deps: CliDeps): Promise<void> {
   const parsed = parse(args, help);
-  if (parsed.positional.length > 0) throw usage(`usage: ${help.usage}`);
+  const [topic] = parsed.positional;
+  if (parsed.positional.length > 1 || (topic !== undefined && parsed.flags.size > 0))
+    throw usage(`usage: ${help.usage}`);
+  if (topic !== undefined && topic !== 'help') {
+    const command = COMMANDS.get(topic);
+    if (command !== undefined) return deps.stdout(shortPageText(command) + '\n');
+    if (Object.hasOwn(PAGES, topic)) return deps.stdout(pageText(PAGES[topic]!) + '\n');
+    // 打たれた語は出さない（トークンを渡されることがある）
+    const near = closest(topic, [...SHORT_COMMANDS, ...Object.keys(PAGES)]);
+    throw usage(`no such command${near === undefined ? '' : ` (did you mean "${near}"?)`}`);
+  }
   // 一覧を取らない help は、トークンと設定を読まず、何も送らない
   if (!parsed.flags.has('all')) {
     if (parsed.flags.has('json')) throw usage('help takes --json only with --all');
@@ -550,17 +594,20 @@ function errorText(error: unknown): string {
   return `Error: ${cleanLine(message)} (${code})`;
 }
 
-export async function shortCommand(name: string, args: readonly string[], deps: CliDeps): Promise<number> {
+export async function shortCommand(name: string, args: readonly string[], given: CliDeps): Promise<number> {
   // -- の後は語として渡されたもの
   const end = args.indexOf('--');
   const flags = end === -1 ? args : args.slice(0, end);
+  const deps: CliDeps =
+    flags.includes('--no-color') && given.terminal !== undefined
+      ? { ...given, terminal: { ...given.terminal, color: false } }
+      : given;
+  const command = COMMANDS.get(name);
   try {
-    if (flags.includes('--help') || flags.includes('-h')) {
-      const command = COMMANDS.get(name);
-      if (command === undefined) deps.stdout(helpText() + '\n');
-      else deps.stdout(`${command.summary}\n\nUsage: ${command.usage} [--json]\n`);
+    if (wantsHelp(args, [...GLOBAL_FLAGS, ...(command?.flags ?? [])])) {
+      deps.stdout((command === undefined ? helpText() : shortPageText(command)) + '\n');
     } else if (name === 'help') await helpCommand(args, deps);
-    else await runCommand(COMMANDS.get(name)!, args, deps);
+    else await runCommand(command!, args, deps);
     return 0;
   } catch (error) {
     // 引数を読み切れなかったときも、--json があれば JSON で出す

@@ -58,9 +58,9 @@ describe('bop licenses（main）', () => {
   });
 
   test('コマンドの一覧に licenses を出す', async () => {
-    const result = await run(['nothing'], async () => NOTICE);
-    assert.equal(result.code, 2);
-    assert.match(JSON.parse(result.stderr).error.message, /\bmcp, licenses, --version\b/);
+    const result = await run(['help'], async () => NOTICE);
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /^ {2}bop licenses /m);
   });
 });
 

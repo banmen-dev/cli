@@ -13,7 +13,7 @@ curl -fsSL https://github.com/banmen-dev/cli/releases/latest/download/install.sh
 bop --version
 ```
 
-- 版は `bop --version` か `bop -v` で1行出す。どちらもトークンと設定を読まず、何も送らない
+- 版は `bop version`、`bop --version`、`bop -v`、`bop -V` のどれでも1行出す。どれもトークンと設定を読まず、何も送らない
 - 同梱したソフトウェア（Bun と npm のパッケージ）のライセンスの表記は `bop licenses` で出す（下の「ライセンス」）。トークンと設定を読まず、何も送らない
 - `install.sh` は、OS と CPU に合う単体バイナリを [Releases](https://github.com/banmen-dev/cli/releases) から落とし、`checksums.txt` の SHA-256 と合うときだけ `~/.local/bin/bop` に置く。合わないとき、対応しない OS と CPU のときは、何も置かずに 0 以外で終わる。`sudo` は使わない
 - `~/.local/bin` が PATH に無ければ（macOS の既定には無い）、シェルの設定に足す1行を出す
@@ -62,11 +62,14 @@ API トークンは Banmen の画面で作る。トークンの持ち主が画�
 printf '%s\n' '<API トークン>' | bop config set token   # トークンは標準入力から読む（引数では受けない）
 bop config set team <チームの slug>                         # 既定のチーム
 bop config set space <スペースの ID>           # 既定のスペース
-bop config show                                          # トークンを伏せて設定を出す
+bop config show                                          # トークンを伏せて設定を出す（bop config list も同じ）
+bop config get team                                      # 1つの項目を出す
+bop config unset space                                   # 1つの項目を消す
 ```
 
 - 接続先: URL を設定しなければ本番（`https://banmen.ucan-lab.workers.dev`）へつなぐ。別のサーバーへ向けるときは `bop config set url <URL>` で設定する
 - 接続先の名前: `--profile <名前>` で接続先を分けて設定でき、`bop config use <名前>` で既定を選ぶ。`__proto__`、`constructor`、`prototype` は名前にできない。`--profile`、`BANMEN_PROFILE`、設定の既定で名指しした接続先が無ければ使い方の誤り（環境変数の `BANMEN_URL` と `BANMEN_TOKEN` の組があっても同じ。名指しの無い既定の `main` だけは無くてよい）
+- 1つの項目: `bop config get <項目>` は設定ファイルの値だけを出し、環境変数は見ない。無ければ `not_found`（終了コード 1）。トークンは出さない。`bop config unset <項目>` は項目を消し、もう無くても成功にする（`unset token` はこの端末の設定から消すだけで、トークンは無効にならない）。どちらも `--profile` で接続先を選べる
 - 保存先: `$XDG_CONFIG_HOME/banmen/config.json`（未設定、空、相対パスなら `~/.config/banmen/config.json`）。書くときの権限は本人だけが読める 0600
 - 環境変数: `BANMEN_URL`、`BANMEN_TOKEN`、`BANMEN_TEAM`、`BANMEN_SPACE`、`BANMEN_PROFILE` が設定に勝ち、`--profile` が `BANMEN_PROFILE` に勝つ。環境変数も設定も、空の値は未設定と同じ
 - URL とトークンの組: URL とトークンは同じ出どころから取る。`BANMEN_URL` と `BANMEN_TOKEN` の組は、選んだ接続先に勝つ。`BANMEN_URL` だけのときと、選んだ接続先が `url` か `token` を持つのに `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らず、読み取りのトークンの接続先を選んだつもりで別のトークンを使わないため）。URL をどこにも設定しなければ、トークンは本番へ送る。設定にトークンを置いたまま別のトークンで本番を呼ぶなら、`BANMEN_URL` にも本番の URL を明示する
@@ -74,6 +77,15 @@ bop config show                                          # トークンを伏せ
 - URL の形: `https:` か、ループバック（`localhost`、`127.0.0.1`、`[::1]`）への `http:` だけ。認証情報、問い合わせ（`?`）、断片（`#`）を含む URL は使えない（パスは含めてよく、その下に `/api` を足す）。リダイレクトは追わず、応答を待つのは 30 秒まで
 
 ## 使い方
+
+どのコマンドにも効く決まり:
+
+- 使い方: `bop help <コマンド>`、`bop <コマンド> --help`、`bop <コマンド> -h` は同じ使い方を出す。トークンと設定を読まず、Banmen のサーバーには何も送らない。何も付けない `bop` は、コマンドの一覧を標準エラーに出して 2 で終わる
+- オプションの値は、`--team aoba` と `--team=aoba` のどちらでも渡せる。`--` で始まる値は `=` でつなぐ（`--note='--force を外した'`）
+- `--` の後は、ハイフンで始まる語もそのまま受ける
+- オプションはコマンドの後に書く（`bop list --team aoba`）
+- 打ち間違えたコマンドとオプションには、近い名前があれば案内する（自動では直して走らせない）
+- `bop ops | head` のように、読む側が先に閉じたときは、何も出さずに 0 で終わる
 
 ### 短いコマンド
 
@@ -88,7 +100,8 @@ bop done MAIN-13          # 完了にする
 bop reopen MAIN-13        # 完了を戻す
 bop comment MAIN-13 <文>  # サブタスクにコメントを書く
 bop log MAIN-13 1h30m     # 自分の作業時間を記録する
-bop help                  # 短いコマンドの一覧。--all で、サーバーの全部の操作の名前と説明
+bop help                  # コマンドの一覧。--all で、サーバーの全部の操作の名前と説明
+bop help list             # 1つのコマンドの使い方とオプション。bop list --help、bop list -h も同じ
 ```
 
 ```
@@ -103,7 +116,7 @@ MAIN-14  subtask  作業中  12-30 late  ハルカ      失効日の計算に月
 - `--space` は `bop list`、`bop search`、`bop new` が受ける。UUID のほかに、画面の URL と同じ短い名前（`main`）でもよい。スペースが要るのは `bop list` と `bop new` で、入っているスペースが1つなら省ける。設定と環境変数の既定のスペースは、この2つだけが使う（短い名前も置けるが、`bop call` は ID しか受けない）
 - `bop list` は、完了した課題を出さない（未完了の子がある親は出す）。`--mine` は、自分の担当の課題（ミーティングは自分が参加するもの）と、その親だけを出す。`bop search` は新しい順に20件まで
 - 期日を過ぎた課題には `late` と書く。今日から半年以内の期日は年を省く
-- 端末では、題名を幅に合わせて `...` で切り、期限切れと完了に色を付ける。環境変数 `NO_COLOR` があれば色を付けない。パイプやファイルに出すときは、題名を切らず、色も付けない
+- 端末では、題名を幅に合わせて `...` で切り、期限切れと完了に色を付ける。`--no-color` か環境変数 `NO_COLOR` があれば色を付けない。パイプやファイルに出すときは、題名を切らず、色も付けない
 - 題名や本文にある、端末を操作する文字は取り除いて出す（`--json` の応答は書き換えない）
 - 使う操作がサーバーの一覧に無いとき（読めないトークン、サーバーの操作の名前が変わった後の古い `bop`）は、使い方の誤りで止まる
 
@@ -198,7 +211,7 @@ bop mcp --team /me
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error", "cf_ray"}`（下の「エラーの原因を追う」） | 1 |
 | 使い方の誤り（対象の操作を送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | `bop update` の失敗（`update_failed`） | 標準エラーに `{"error": {"code": "update_failed", …}}` | 1 |
-| 課題 ID の課題が無い（短いコマンドの `not_found`） | 標準エラーに `{"error": {"code": "not_found", …}}` | 1 |
+| 課題 ID の課題が無い（短いコマンド）、設定の項目が無い（`bop config get`）（`not_found`） | 標準エラーに `{"error": {"code": "not_found", …}}` | 1 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
 短いコマンドの誤りは、`--json` を付けたときだけ上の JSON で出す。付けなければ `Error: <message> (<code>)` の文で出す（API のエラーは括弧に `status` も入り、項目ごとの理由と `cf_ray` の行が続く）。終了コードはどちらも同じ。

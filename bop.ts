@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { fileCatalogStore } from './lib/catalog-file.ts';
 import { fileConfigStore } from './lib/config-file.ts';
-import { CliError, main, reportOf, type CliDeps } from './lib/main.ts';
+import { CliError, helpPageOf, main, reportOf, type CliDeps } from './lib/main.ts';
 import { claimCheck, installedBop } from './lib/update-files.ts';
 import { runUpdate, withUpdateNotice, type UpdateDeps } from './lib/update.ts';
 import { terminalOf } from './lib/view.ts';
@@ -67,11 +67,20 @@ const updateDeps: UpdateDeps = {
   interactive: Boolean(process.stdout.isTTY && process.stderr.isTTY),
   claimCheck: () => claimCheck(`${cacheHome}/banmen/update-check`),
 };
-if (argv[0] === 'mcp') {
+const wantsPage = helpPageOf(argv) !== undefined;
+const runsMcp = argv[0] === 'mcp' && !wantsPage;
+// bop ops | head のように、読み手が先に閉じた標準出力へ書くと EPIPE になる。スタックトレースを出さず静かに終わる
+// （送った操作の結果は、出力の前に決まっている）。bop mcp は mcp-server.ts が自分で閉じる
+if (!runsMcp)
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+    process.exit(process.exitCode ?? 0);
+  });
+if (runsMcp) {
   // SDK は bop mcp のときだけ読む（ほかのコマンドの起動を遅くしない）
   const { runMcp } = await import('./lib/mcp-server.ts');
   process.exitCode = await runMcp(argv.slice(1), deps);
-} else if (argv[0] === 'update') {
+} else if (argv[0] === 'update' && !wantsPage) {
   process.exitCode = await runUpdate(argv.slice(1), updateDeps);
 } else {
   process.exitCode = await withUpdateNotice(argv[0], updateDeps, () => main(argv, deps));

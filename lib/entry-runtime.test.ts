@@ -1,7 +1,7 @@
 // 入口を子プロセスで動かし、実行環境に頼る守りを確かめる。BOP_BIN を付けると単体バイナリ（中は Bun）に対して走る。
 // Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと bunfig.toml を読む。読まれると接続先とトークンが差し替わる
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -203,6 +203,43 @@ describe('--version', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('ほかの道具とつないだとき', () => {
+  test('読み手が先に標準出力を閉じても、スタックトレースを出さず 0 で終わる', async () => {
+    // パイプに入り切らない長さにして、閉じた後にも書かせる
+    const operations = Array.from({ length: 2000 }, () => ({
+      ...catalog.operations[0],
+      description: 'x'.repeat(500),
+    }));
+    homeReply = () => ({ status: 200, body: JSON.stringify({ operations }) });
+    const command = bopCommand(['ops']);
+    const child = spawn(command.file, command.args, {
+      env: { PATH: process.env.PATH, HOME: '/nonexistent', BANMEN_URL: homeUrl, BANMEN_TOKEN: TOKEN },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+    child.stdout.once('data', () => child.stdout.destroy());
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    assert.deepEqual([code, stderr], [0, '']);
+  });
+
+  test('bop update と bop mcp の --help は、更新もサーバーの起動もせずに使い方を出す', async () => {
+    for (const name of ['update', 'mcp']) {
+      const command = bopCommand([name, '--help']);
+      const child = spawn(command.file, command.args, {
+        env: { PATH: process.env.PATH, HOME: '/nonexistent' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+      const code = await new Promise((resolve) => child.once('close', resolve));
+      assert.equal(code, 0);
+      assert.ok(stdout.includes(`Usage: bop ${name}\n`), stdout);
+    }
+    assert.deepEqual(homeHits, []);
   });
 });
 

@@ -574,13 +574,12 @@ describe('誤り', () => {
     assert.doesNotMatch(stderr.trimEnd(), /[\u0000-\u001f\u007f-\u009f]/);
   });
 
-  test('= でつないだ値は受けず、値を出さない', async () => {
+  test('知らないオプションの = の後ろは、誤りの文に出さない', async () => {
     const secret = await bop(['today', `--token=${TOKEN}`]);
     assert.equal(
       secret.stderr,
       'Error: unknown option --token (usage: bop today; put -- before words that start with a hyphen) (usage)\n',
     );
-    assert.match((await bop(['list', '--type=bug'])).stderr, /put a space, not "=", after --type/);
   });
 
   test('全部のスペースを見るコマンドは --space を断り、設定の既定のスペースは無視する', async () => {
@@ -645,6 +644,9 @@ describe('bop help', () => {
     assert.deepEqual([result.code, result.stderr], [0, '']);
     assert.equal((await bop(['list', '-h'], { throws: true })).stdout, result.stdout);
     assert.match(result.stdout, /Usage: bop list \[--mine\]/);
+    for (const option of ['--mine', '--type', '--json', '--team', '--space', '--profile', '--no-color', '-h, --help'])
+      assert.ok(result.stdout.includes(`\n  ${option}`), option);
+    assert.ok(!(await bop(['today', '--help'])).stdout.includes('--space'));
   });
 });
 
@@ -656,4 +658,10 @@ test('色は端末のときだけ、期限切れと完了に付ける', async ()
   assert.ok(colored.stdout.includes('\u001b[31m12-30 late\u001b[0m'));
   const piped = await bop(['today'], { replies: { today: { tasks } } });
   assert.ok(!piped.stdout.includes('\u001b'));
+  const plain = await bop(['today', '--no-color'], {
+    replies: { today: { tasks } },
+    terminal: { columns: 80, color: true },
+  });
+  assert.equal(plain.code, 0);
+  assert.ok(plain.stdout.includes('12-30 late') && !plain.stdout.includes('\u001b'));
 });
