@@ -27,5 +27,6 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` の版�
 - 出力、終了コード、URL とトークンの扱いを変えるときは、同じ PR で `README.md` も直す
 - `package.json` の `exports` に出す3つ（`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）は Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
 - どの出力にもトークンと設定の中身を出さない。誤りの message に URL やトークンを入れない
+- 配布済みの `bop update` は、`releases/latest` の転送先（`/releases/tag/v<版>`）で版を知り、その版の `install.sh` を `sh -c` で走らせる。渡すのは `BOP_INSTALL_DIR` と `BOP_VERSION` だけ。タグの形、資産の `install.sh` の名前、この2つの環境変数の意味、失敗したら前の `bop` を残すことを変えると、古い `bop` が更新できなくなる
 - 版は `package.json` の `version` の1か所に置く（`lib/version.ts` が JSON の import で読む）。上げたら `v<版>` のタグを打つ
 - 例のデータはすべて架空にし、実在の名前を混ぜない
