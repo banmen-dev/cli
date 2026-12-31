@@ -1,6 +1,7 @@
 // bop update（新しい版に入れ替える）と、新しい版のお知らせ。node の組み込みに触れる所（install.sh の起動、確かめた日時の控え）は
 // update-files.ts に置き、ここは deps で受ける。どちらも Banmen のサーバーには問い合わせず、トークンと設定を読まない
 import { CliError, reportOf, usage } from './main.ts';
+import { SHORT_COMMANDS } from './short.ts';
 import { VERSION } from './version.ts';
 
 export type InstallResult = { ok: true; version: string } | { ok: false; reason: string };
@@ -114,7 +115,11 @@ export async function runUpdate(args: string[], deps: UpdateDeps): Promise<numbe
 
 // Banmen に問い合わせるコマンドだけに付ける。何も送らないと決めている --version、licenses、config と、
 // 標準出力がプロトコル専用の mcp には付けない
-const NOTICE_COMMANDS: readonly (string | undefined)[] = ['ops', 'call', 'today', 'list', 'search', 'show'];
+const NOTICE_COMMANDS: readonly (string | undefined)[] = [
+  'ops',
+  'call',
+  ...SHORT_COMMANDS.filter((name) => name !== 'help'),
+];
 
 async function noticeOf(command: string | undefined, deps: UpdateDeps): Promise<string | undefined> {
   if (!NOTICE_COMMANDS.includes(command) || !deps.interactive || !deps.installed) return undefined;

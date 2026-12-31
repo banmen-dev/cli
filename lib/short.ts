@@ -16,16 +16,18 @@ import {
   type Connection,
   type Options,
 } from './main.ts';
+import { WRITE_COMMANDS } from './short-write.ts';
 import { cleanBlock, cleanLine, fields, table, type Cell } from './view.ts';
 
 type Json = Record<string, unknown>;
 type Parsed = { positional: string[]; values: Map<string, string>; flags: Set<string> };
 
-type ShortCommand = {
+export type ShortCommand = {
   usage: string;
   summary: string;
   // 使う操作。1つでも一覧に無ければ、何も送らずに止める
   operations: readonly string[];
+  writes?: true;
   // --json、--team、--space、--profile のほかに受けるオプション
   values?: readonly string[];
   flags?: readonly string[];
@@ -34,7 +36,7 @@ type ShortCommand = {
   run(context: Context): Promise<void>;
 };
 
-type Context = Parsed & {
+export type Context = Parsed & {
   deps: CliDeps;
   json: boolean;
   connection: Connection;
@@ -51,10 +53,11 @@ const ISSUE_TYPES = ['story', 'bug', 'task', 'meeting'];
 const HALF_YEAR_MS = 183 * 86_400_000;
 
 const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
-const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
-const objectOf = (value: unknown): Json | undefined => (isJson(value) ? value : undefined);
+export const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
+export const objectOf = (value: unknown): Json | undefined => (isJson(value) ? value : undefined);
 // 表に要る一覧が無い応答は、形の誤りとして止める（空の表を「0件」と見せない）
-function listOf(body: Json, key: string): Json[] {
+export function listOf(body: Json, key: string): Json[] {
   const list = body[key];
   if (!Array.isArray(list) || !list.every(isJson))
     throw new CliError('invalid_response', `the response has no valid "${key}"`);
@@ -93,7 +96,7 @@ function parse(args: readonly string[], command: ShortCommand): Parsed {
   return parsed;
 }
 
-const dateOf = (date: Date) =>
+export const dateOf = (date: Date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
 
 // 期日。過ぎていれば色が無くても分かるよう late と書く。表では、今日から半年以内なら年を省く
@@ -123,22 +126,35 @@ function withoutColumn(head: string[], rows: Cell[][], name: string): [string[],
 }
 const isSame = (rows: Cell[][], at: number) => new Set(rows.map((row) => row[at])).size <= 1;
 
-// スペースが要るコマンドの対象。UUID のほかに、画面の URL と同じ短い名前でも指せる。入っているスペースが1つなら省ける
-async function spaceIdOf(context: Context): Promise<string> {
-  const { connection } = context;
-  // 空の値は未設定と同じ
-  const wanted = connection.space || undefined;
-  if (wanted !== undefined && UUID.test(wanted)) return wanted;
-  if (!connection.team) throw usage(TEAM_REQUIRED);
-  if (connection.team === 'me') throw usage(AMBIGUOUS_TEAM);
-  const slug = connection.team === '/me' ? 'me' : connection.team;
+// my-spaces から、今のチームの行を引く
+async function teamRowOf(context: Context): Promise<Json | undefined> {
+  const { team } = context.connection;
+  if (!team) throw usage(TEAM_REQUIRED);
+  if (team === 'me') throw usage(AMBIGUOUS_TEAM);
+  const slug = team === '/me' ? 'me' : team;
   const body = await context.call('my-spaces');
   const row = listOf(body, 'teams').find((item) => objectOf(item.team)?.slug === slug);
   // my-spaces は読めなかったチームと、上限を超えて読まなかったチームを別に返す。「入っていない」と言わない
-  if (row === undefined && listOf(body, 'failed_teams').some((team) => team.slug === slug))
+  if (row === undefined && listOf(body, 'failed_teams').some((item) => item.slug === slug))
     throw new CliError('invalid_response', 'the server could not read the spaces of this team (try again)');
   if (row === undefined && typeof body.omitted_teams === 'number' && body.omitted_teams > 0)
     throw usage('cannot look up the spaces of this team (give the UUID of the space with --space)');
+  return row;
+}
+
+// そのチームでの自分のユーザーの ID
+export async function meIdOf(context: Context): Promise<string> {
+  const id = (await teamRowOf(context))?.me_id;
+  if (typeof id !== 'string') throw usage('you do not belong to this team');
+  return id;
+}
+
+// スペースが要るコマンドの対象。UUID のほかに、画面の URL と同じ短い名前でも指せる。入っているスペースが1つなら省ける
+export async function spaceIdOf(context: Context): Promise<string> {
+  // 空の値は未設定と同じ
+  const wanted = context.connection.space || undefined;
+  if (wanted !== undefined && UUID.test(wanted)) return wanted;
+  const row = await teamRowOf(context);
   const spaces = row === undefined ? [] : listOf(row, 'spaces');
   const names = spaces.map((space) => textOf(space.space_slug) ?? String(space.id));
   const found =
@@ -157,10 +173,17 @@ async function spaceIdOf(context: Context): Promise<string> {
   );
 }
 
-type FoundIssue = { kind: 'epic' | 'story' | 'subtask'; id: string; key: string; title: string; spaceId: string };
+export type FoundIssue = {
+  kind: 'epic' | 'story' | 'subtask';
+  id: string;
+  key: string;
+  title: string;
+  spaceId: string;
+  completed: boolean;
+};
 
 // 課題 ID（MAIN-13）から課題を引く。検索は題名にも当たるので、課題 ID が同じものだけを選ぶ
-async function issueOf(context: Context, raw: string): Promise<FoundIssue> {
+export async function issueOf(context: Context, raw: string): Promise<FoundIssue> {
   if (!ISSUE_KEY.test(raw)) throw usage('give an issue key such as MAIN-13');
   const key = raw.toUpperCase();
   const hit = listOf(await context.call('issue-search', { query: key }), 'issues').find(
@@ -176,7 +199,7 @@ async function issueOf(context: Context, raw: string): Promise<FoundIssue> {
     typeof spaceId !== 'string'
   )
     throw new CliError('invalid_response', 'the search response has an invalid shape');
-  return { kind, id, key, title, spaceId };
+  return { kind, id, key, title, spaceId, completed: typeof hit.completed_at === 'string' };
 }
 
 function only(context: Context, count: number, command: ShortCommand): string[] {
@@ -396,7 +419,9 @@ const show: ShortCommand = {
   },
 };
 
-const COMMANDS: ReadonlyMap<string, ShortCommand> = new Map(Object.entries({ today, list, search, show }));
+const COMMANDS: ReadonlyMap<string, ShortCommand> = new Map(
+  Object.entries({ today, list, search, show, ...WRITE_COMMANDS }),
+);
 export const SHORT_COMMANDS: readonly string[] = [...COMMANDS.keys(), 'help'];
 
 const TEAM_REQUIRED = 'team is required (give --team, or set it with: bop config set team <slug>)';
@@ -405,7 +430,7 @@ const HELP_TAIL = `Options for the commands above:
   --json                 Print the response of the server as JSON
   --team, --space, --profile
                          Choose where to look instead of the defaults
-                         (--space is for list and search)
+                         (--space is for list, search, and new)
 
 Other commands:
   bop help --all         List every operation of the server
@@ -454,11 +479,14 @@ const optionsOf = (parsed: Parsed): Options => ({
 });
 
 // 使う操作を一覧から引く。サーバーの操作の名前が変わった後の古い bop では、ここで止まる
-function selectOperations(names: readonly string[], catalog: readonly CallableOperation[]) {
+function selectOperations(command: ShortCommand, catalog: readonly CallableOperation[]) {
+  const names = command.operations;
   const selected = new Map(catalog.filter((item) => names.includes(item.name)).map((item) => [item.name, item]));
   const missing = names.filter((name) => !selected.has(name));
   if (missing.length > 0)
-    throw usage(`this token cannot use ${missing.join(', ')}, or this bop is too old for the server (try: bop update)`);
+    throw usage(
+      `this token cannot use ${missing.join(', ')}${command.writes ? ' (writing needs a token that can write)' : ''}, or this bop is too old for the server (try: bop update)`,
+    );
   return selected;
 }
 
@@ -466,7 +494,7 @@ async function runCommand(command: ShortCommand, args: readonly string[], deps: 
   const parsed = parse(args, command);
   const connection = await connectionOf(optionsOf(parsed), deps);
   let loading: ReturnType<typeof load> | undefined;
-  const load = () => prepareCall(deps, connection, (catalog) => selectOperations(command.operations, catalog));
+  const load = () => prepareCall(deps, connection, (catalog) => selectOperations(command, catalog));
   await command.run({
     ...parsed,
     deps,
@@ -497,6 +525,9 @@ function errorText(error: unknown): string {
     if (Array.isArray(details))
       for (const item of details.filter(isJson))
         lines.push(`  ${textOf(item.path) ?? '-'}: ${textOf(item.message) ?? ''}`);
+    // 今の状態と合わないときの理由（{ reason: 'changed' } など）
+    const reason = textOf(objectOf(details)?.reason);
+    if (reason !== undefined) lines.push(`  reason: ${reason}`);
     if (textOf(cf_ray) !== undefined) lines.push(`  cf_ray: ${String(cf_ray)}`);
     return lines.map(cleanLine).join('\n');
   }

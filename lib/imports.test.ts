@@ -29,7 +29,7 @@ test('package.json の exports は、Banmen のテストが引く3つのファ�
 });
 
 // main.ts が取り込み、一緒に Workers の実行環境に入るもの
-const INCLUDED = ['lib/short.ts', 'lib/version.ts', 'lib/view.ts'];
+const INCLUDED = ['lib/short-write.ts', 'lib/short.ts', 'lib/version.ts', 'lib/view.ts'];
 
 test('exports の3つと、それが取り込むファイルは node の組み込みを直に import しない', () => {
   for (const path of [...EXPORTED, ...INCLUDED]) {
@@ -42,7 +42,16 @@ test('exports の3つと、それが取り込むファイルは node の組み�
     './version.ts',
     './view.ts',
   ]);
-  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'short.ts'), 'utf8')), ['./main.ts', './view.ts']);
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'short.ts'), 'utf8')), [
+    './main.ts',
+    './short-write.ts',
+    './view.ts',
+  ]);
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'short-write.ts'), 'utf8')), [
+    './main.ts',
+    './short.ts',
+    './view.ts',
+  ]);
   assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'view.ts'), 'utf8')), []);
   assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'version.ts'), 'utf8')), ['../package.json']);
 });
