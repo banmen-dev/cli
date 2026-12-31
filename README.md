@@ -72,7 +72,7 @@ bop config unset space                                   # 1つの項目を消�
 - 1つの項目: `bop config get <項目>` は設定ファイルの値だけを出し、環境変数は見ない。無ければ `not_found`（終了コード 1）。トークンは出さない。`bop config unset <項目>` は項目を消し、もう無くても成功にする（`unset token` はこの端末の設定から消すだけで、トークンは無効にならない）。どちらも `--profile` で接続先を選べる
 - 保存先: `$XDG_CONFIG_HOME/banmen/config.json`（未設定、空、相対パスなら `~/.config/banmen/config.json`）。書くときの権限は本人だけが読める 0600
 - 環境変数: `BANMEN_URL`、`BANMEN_TOKEN`、`BANMEN_TEAM`、`BANMEN_SPACE`、`BANMEN_PROFILE` が設定に勝ち、`--profile` が `BANMEN_PROFILE` に勝つ。環境変数も設定も、空の値は未設定と同じ
-- URL とトークンの組: URL とトークンは同じ出どころから取る。`BANMEN_URL` と `BANMEN_TOKEN` の組は、選んだ接続先に勝つ。`BANMEN_URL` だけのときと、選んだ接続先が `url` か `token` を持つのに `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らず、読み取りのトークンの接続先を選んだつもりで別のトークンを使わないため）。URL をどこにも設定しなければ、トークンは本番へ送る。設定にトークンを置いたまま別のトークンで本番を呼ぶなら、`BANMEN_URL` にも本番の URL を明示する
+- URL とトークンの組: URL とトークンは同じ出どころから取る。`BANMEN_URL` と `BANMEN_TOKEN` の組は、選んだ接続先に勝つ。`BANMEN_URL` だけのときと、選んだ接続先が `url` か `token` を持つのに `BANMEN_TOKEN` だけを足したときは使い方の誤り（明示した別のサーバーへトークンを送らず、読み取りのトークンの接続先を選んだつもりで別のトークンを使わないため）。`BANMEN_TOKEN` だけが残っていて止まるときは、`unset BANMEN_TOKEN` で外せば設定のトークンで動く。URL をどこにも設定しなければ、トークンは本番へ送る。設定にトークンを置いたまま別のトークンで本番を呼ぶなら、`BANMEN_URL` にも本番の URL を明示する
 - チームとスペース: `BANMEN_URL` と `BANMEN_TOKEN` の組で別のサーバーへ向けても、`team` と `space` は `--team`・`--space`、`BANMEN_TEAM`・`BANMEN_SPACE`、選んだ接続先の設定の順に取る
 - URL の形: `https:` か、ループバック（`localhost`、`127.0.0.1`、`[::1]`）への `http:` だけ。認証情報、問い合わせ（`?`）、断片（`#`）を含む URL は使えない（パスは含めてよく、その下に `/api` を足す）。リダイレクトは追わず、応答を待つのは 30 秒まで
 
