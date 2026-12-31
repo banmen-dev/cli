@@ -214,10 +214,37 @@ const today: ShortCommand = {
   },
 };
 
+// 自分の課題（サーバーが数える担当。ミーティングは参加者）の ID。1回に20件ずつ返るので、最後まで読む
+async function myIssueIds(context: Context, space_id: string): Promise<Set<unknown>> {
+  const ids = new Set<unknown>();
+  let before: Json | undefined;
+  do {
+    const input = { space_ids: [space_id], assignee_ids: ['me'], status: 'open', ...(before ? { before } : {}) };
+    const body: Json = await context.call('issue-search', input);
+    for (const issue of listOf(body, 'issues')) ids.add(issue.id);
+    before = objectOf(body.next);
+  } while (before !== undefined);
+  return ids;
+}
+
+// 木を自分の課題と、その親だけにする。形は変えない。
+// backlog-tree の担当の絞り込みはサブタスクの担当だけを見るので使わない（自分の担当のストーリー、バグ、タスクが漏れる）
+function onlyMine(body: Json, ids: ReadonlySet<unknown>): Json {
+  const subtasksOf = (parent: Json) => listOf(parent, 'subtasks').filter((subtask) => ids.has(subtask.id));
+  const storiesOf = (parent: Json) =>
+    listOf(parent, 'stories')
+      .map((story): Json => ({ ...story, subtasks: subtasksOf(story) }))
+      .filter((story) => ids.has(story.id) || listOf(story, 'subtasks').length > 0);
+  const epics = listOf(body, 'epics')
+    .map((epic): Json => ({ ...epic, stories: storiesOf(epic) }))
+    .filter((epic) => ids.has(epic.id) || listOf(epic, 'stories').length > 0);
+  return { ...body, epics, stories: storiesOf(body), subtasks: subtasksOf(body) };
+}
+
 const list: ShortCommand = {
   usage: 'bop list [--mine] [--type story|bug|task|meeting] [--space <name>]',
   summary: 'Show the open issues in the backlog of a space',
-  operations: ['backlog-tree', 'column-list', 'my-spaces'],
+  operations: ['backlog-tree', 'column-list', 'issue-search', 'my-spaces'],
   values: ['type'],
   flags: ['mine'],
   async run(context) {
@@ -227,16 +254,16 @@ const list: ShortCommand = {
       throw usage(`--type must be one of ${ISSUE_TYPES.join(', ')}`);
     const mine = context.flags.has('mine');
     const space_id = await spaceIdOf(context);
-    const input = {
-      space_id,
-      ...(mine ? { assignee_user_id: 'me' } : {}),
-      ...(type === undefined ? {} : { issue_type: type }),
+    const read = async () => {
+      const input = { space_id, ...(type === undefined ? {} : { issue_type: type }) };
+      const [body, ids] = await Promise.all([
+        context.call('backlog-tree', input),
+        mine ? myIssueIds(context, space_id) : undefined,
+      ]);
+      return ids === undefined ? body : onlyMine(body, ids);
     };
-    if (context.json) return context.printJson(await context.call('backlog-tree', input));
-    const [body, columns] = await Promise.all([
-      context.call('backlog-tree', input),
-      context.call('column-list', { space_id }),
-    ]);
+    if (context.json) return context.printJson(await read());
+    const [body, columns] = await Promise.all([read(), context.call('column-list', { space_id })]);
     const names = statusNames(listOf(columns, 'columns'));
     const now = textOf(body.today) ?? dateOf(new Date());
     // 完了した課題は、未完了の子があるときだけ出す

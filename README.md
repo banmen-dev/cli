@@ -95,7 +95,7 @@ MAIN-14  subtask  作業中  12-30 late  ハルカ      失効日の計算に月
 - 課題は、画面と同じ課題 ID で指す（小文字でもよい）。引けるのは、自分が入っている、閉じていないスペースの課題だけ
 - `--team` と `--profile` は `bop call` と同じ意味
 - `--space` は `bop list` と `bop search` が受ける。UUID のほかに、画面の URL と同じ短い名前（`main`）でもよい。スペースが要るのは `bop list` だけで、入っているスペースが1つなら省ける。設定と環境変数の既定のスペースは `bop list` だけが使う（短い名前も置けるが、`bop call` は ID しか受けない）
-- `bop list` は、完了した課題を出さない（未完了の子がある親は出す）。`bop search` は新しい順に20件まで
+- `bop list` は、完了した課題を出さない（未完了の子がある親は出す）。`--mine` は、自分の担当の課題（ミーティングは自分が参加するもの）と、その親だけを出す。`bop search` は新しい順に20件まで
 - 期日を過ぎた課題には `late` と書く。今日から半年以内の期日は年を省く
 - 端末では、題名を幅に合わせて `...` で切り、期限切れと完了に色を付ける。環境変数 `NO_COLOR` があれば色を付けない。パイプやファイルに出すときは、題名を切らず、色も付けない
 - 題名や本文にある、端末を操作する文字は取り除いて出す（`--json` の応答は書き換えない）
@@ -106,7 +106,7 @@ MAIN-14  subtask  作業中  12-30 late  ハルカ      失効日の計算に月
 | コマンド | `--json` が出す応答 |
 | --- | --- |
 | `bop today` | `today` |
-| `bop list` | `backlog-tree` |
+| `bop list` | `backlog-tree`（`--mine` は、同じ形のまま自分の課題とその親だけに減らす） |
 | `bop search` | `issue-search` |
 | `bop show` | 種類により `epic-get`、`story-get`、`subtask-detail` |
 | `bop help --all` | `operation-list`（`bop ops` と同じ） |

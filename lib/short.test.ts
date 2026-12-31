@@ -43,7 +43,7 @@ const columns = {
 };
 
 type Options = {
-  replies?: Record<string, Reply>;
+  replies?: Record<string, Reply | ((input: Json) => Reply)>;
   profile?: Config['profiles'][string];
   catalog?: unknown[];
   terminal?: CliDeps['terminal'];
@@ -65,7 +65,9 @@ async function bop(argv: string[], options: Options = {}) {
         return Response.json({ operations: options.catalog ?? CATALOG });
       }
       calls.push({ path, body: JSON.parse(String(init.body)) });
-      const reply = options.replies?.[name] ?? {};
+      const found = options.replies?.[name] ?? {};
+      const reply =
+        typeof found === 'function' ? (found as (input: Json) => Reply)(JSON.parse(String(init.body))) : found;
       return 'status' in reply && 'body' in reply
         ? Response.json(reply.body, { status: reply.status as number })
         : Response.json(reply);
@@ -214,17 +216,43 @@ describe('bop list', () => {
     );
   });
 
-  test('入っているスペースが1つなら選び、絞り込みを操作の入力にして渡す。一覧は1回だけ取る', async () => {
-    const result = await bop(['list', '--mine', '--type', 'bug'], {
+  test('入っているスペースが1つなら選び、種類を操作の入力にして渡す。一覧は1回だけ取る', async () => {
+    const result = await bop(['list', '--type', 'bug'], {
       replies: { ...replies, 'backlog-tree': { today: '2026-12-31', epics: [], stories: [], subtasks: [] } },
     });
     assert.deepEqual([result.code, result.stdout], [0, 'No issues.\n']);
     assert.deepEqual(result.calls.find((call) => call.path.endsWith('backlog-tree'))?.body, {
       space_id: SPACE,
-      assignee_user_id: 'me',
       issue_type: 'bug',
     });
     assert.equal(result.lists(), 1);
+  });
+
+  test('--mine は自分の課題とその親だけにする。種類を問わず、検索の続きも最後まで読む', async () => {
+    const story = (id: string, subtasks: Json[] = []) =>
+      issue({ id, issue_key: id.toUpperCase(), title: id, issue_type: 'bug', subtasks });
+    const subtask = (id: string) => issue({ id, issue_key: id.toUpperCase(), title: id });
+    const body = {
+      today: '2026-12-31',
+      epics: [
+        issue({ id: 'e-1', issue_key: 'E-1', title: 'e-1', stories: [story('s-1'), story('s-2')] }),
+        issue({ id: 'e-2', issue_key: 'E-2', title: 'e-2', stories: [story('s-3')] }),
+      ],
+      stories: [story('s-4', [subtask('t-1'), subtask('t-2')]), story('s-5')],
+      subtasks: [subtask('t-3')],
+      extra: 1,
+    };
+    const next = { updated_at: 'x', id: 's-1' };
+    const pages = (input: Json): Reply =>
+      input.before === undefined ? { issues: [{ id: 's-1' }], next } : { issues: [{ id: 't-2' }], next: null };
+    const options = { replies: { ...replies, 'backlog-tree': body, 'issue-search': pages } };
+    const result = await bop(['list', '--mine'], options);
+    assert.deepEqual(result.stdout.match(/^[A-Z]-\d/gm), ['E-1', 'S-1', 'S-4', 'T-2'], result.stdout + result.stderr);
+    const searches = result.calls.filter((call) => call.path.endsWith('issue-search')).map((call) => call.body);
+    const input = { space_ids: [SPACE], assignee_ids: ['me'], status: 'open' };
+    assert.deepEqual(searches, [input, { ...input, before: next }]);
+    const json = JSON.parse((await bop(['list', '--mine', '--json'], options)).stdout) as typeof body;
+    assert.deepEqual([json.extra, json.epics.length, json.stories.length, json.subtasks], [1, 1, 1, []]);
   });
 
   test('--space は短い名前でも UUID でも受ける。UUID なら my-spaces を読まない', async () => {
