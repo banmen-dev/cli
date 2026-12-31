@@ -576,7 +576,10 @@ describe('誤り', () => {
 
   test('= でつないだ値は受けず、値を出さない', async () => {
     const secret = await bop(['today', `--token=${TOKEN}`]);
-    assert.equal(secret.stderr, 'Error: unknown option --token (usage: bop today) (usage)\n');
+    assert.equal(
+      secret.stderr,
+      'Error: unknown option --token (usage: bop today; put -- before words that start with a hyphen) (usage)\n',
+    );
     assert.match((await bop(['list', '--type=bug'])).stderr, /put a space, not "=", after --type/);
   });
 

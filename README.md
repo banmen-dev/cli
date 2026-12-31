@@ -31,7 +31,7 @@ bop --version
 
 ### 新しい版のお知らせ
 
-端末で `bop today`、`bop list`、`bop search`、`bop show`、`bop ops`、`bop call` を打ったとき、新しい版が出ていれば、結果の後に標準エラーへ1行出す。
+端末で `bop today`、`bop list`、`bop search`、`bop show` などの短いコマンド（`bop help` を除く）と `bop ops`、`bop call` を打ったとき、新しい版が出ていれば、結果の後に標準エラーへ1行出す。
 
 ```
 A new version of bop is available: 0.6.0 -> 0.7.0. Run "bop update" to install it.
@@ -82,6 +82,12 @@ bop today                 # 自分の今日やること
 bop list                  # スペースのバックログ。--mine で自分の担当、--type bug で種類を絞る
 bop search <語>           # 入っているスペースをまたいで、題名か課題 ID で探す。--space で1つに絞る
 bop show MAIN-13          # 1件の詳細
+bop new <題名>            # 課題を作る
+bop move MAIN-13 作業中   # ステータスを変える。done で完了
+bop done MAIN-13          # 完了にする
+bop reopen MAIN-13        # 完了を戻す
+bop comment MAIN-13 <文>  # サブタスクにコメントを書く
+bop log MAIN-13 1h30m     # 自分の作業時間を記録する
 bop help                  # 短いコマンドの一覧。--all で、サーバーの全部の操作の名前と説明
 ```
 
@@ -94,12 +100,29 @@ MAIN-14  subtask  作業中  12-30 late  ハルカ      失効日の計算に月
 
 - 課題は、画面と同じ課題 ID で指す（小文字でもよい）。引けるのは、自分が入っている、閉じていないスペースの課題だけ
 - `--team` と `--profile` は `bop call` と同じ意味
-- `--space` は `bop list` と `bop search` が受ける。UUID のほかに、画面の URL と同じ短い名前（`main`）でもよい。スペースが要るのは `bop list` だけで、入っているスペースが1つなら省ける。設定と環境変数の既定のスペースは `bop list` だけが使う（短い名前も置けるが、`bop call` は ID しか受けない）
+- `--space` は `bop list`、`bop search`、`bop new` が受ける。UUID のほかに、画面の URL と同じ短い名前（`main`）でもよい。スペースが要るのは `bop list` と `bop new` で、入っているスペースが1つなら省ける。設定と環境変数の既定のスペースは、この2つだけが使う（短い名前も置けるが、`bop call` は ID しか受けない）
 - `bop list` は、完了した課題を出さない（未完了の子がある親は出す）。`--mine` は、自分の担当の課題（ミーティングは自分が参加するもの）と、その親だけを出す。`bop search` は新しい順に20件まで
 - 期日を過ぎた課題には `late` と書く。今日から半年以内の期日は年を省く
 - 端末では、題名を幅に合わせて `...` で切り、期限切れと完了に色を付ける。環境変数 `NO_COLOR` があれば色を付けない。パイプやファイルに出すときは、題名を切らず、色も付けない
 - 題名や本文にある、端末を操作する文字は取り除いて出す（`--json` の応答は書き換えない）
 - 使う操作がサーバーの一覧に無いとき（読めないトークン、サーバーの操作の名前が変わった後の古い `bop`）は、使い方の誤りで止まる
+
+書くコマンド（`bop new` から `bop log` まで）には、書き込みのできるトークンが要る。
+
+```
+$ bop new 請求書の送付先を直す --mine --due 2027-01-10
+Created MAIN-27  請求書の送付先を直す
+
+$ bop done MAIN-27
+Done MAIN-27  請求書の送付先を直す
+Undo: bop reopen MAIN-27
+```
+
+- `bop new` はタスクを作る。`--type story|bug|task` で種類を、`--due` で期日を、`--mine` で自分の担当を指す。`--parent` にエピックを渡すとその中に作り、ストーリー、バグ、タスクを渡すとサブタスクを作る（スペースと種類は親で決まるので、`--space` と、サブタスクの `--type` は受けない）
+- `bop move` のステータスは、画面と同じ名前で指す（完了は `done`）。無い名前なら何も変えず、使える名前を並べて 2 で終わる
+- `bop log` の時間は `1h30m`、`2h`、`45m` の形で、15分刻み、15分から24時間まで。`--note` でメモを、`--on 2026-12-31` で作業した日を指す（省くと、この端末の今日）
+- 失敗しても自動では送り直さない。つながらなかったとき、サーバーの誤り（`status` が 500 以上）、応答を読めなかったとき（`invalid_response`）は、書き込みが済んでいることがある。文の出力では `The change may have been saved.` の行が付くので、`bop show` や `bop search` で確かめてから打ち直す
+- ハイフンで始まる題名やコメントは、`--` の後に書く（`bop comment MAIN-13 -- -h を足した`）
 
 `--json` を付けると、表の代わりに、主な操作の応答を JSON で出す。`bop call` でその操作を呼んだときと同じ形。
 
@@ -109,6 +132,12 @@ MAIN-14  subtask  作業中  12-30 late  ハルカ      失効日の計算に月
 | `bop list` | `backlog-tree`（`--mine` は、同じ形のまま自分の課題とその親だけに減らす） |
 | `bop search` | `issue-search` |
 | `bop show` | 種類により `epic-get`、`story-get`、`subtask-detail` |
+| `bop new` | `story-create`、サブタスクは `subtask-create` |
+| `bop move` | 種類により `epic-status-set`、`story-status-set`、`subtask-status-set` |
+| `bop done` | 種類により `epic-complete`、`story-complete`、`subtask-complete` |
+| `bop reopen` | 種類により `epic-reopen`、`story-reopen`、`subtask-reopen` |
+| `bop comment` | `comment-create` |
+| `bop log` | `work-log-add` |
 | `bop help --all` | `operation-list`（`bop ops` と同じ） |
 
 スクリプトや AI から使うときは、`--json` か `bop call` を使う。表と文の形は版で変わりうる。
