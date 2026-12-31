@@ -43,6 +43,12 @@ const create: ShortCommand = {
   usage: 'bop new <title> [--type story|bug|task] [--parent <key>] [--due <date>] [--mine] [--space <name>]',
   summary: 'Create a task, or a subtask with --parent',
   operations: ['story-create', 'subtask-create', 'issue-search', 'my-spaces'],
+  options: [
+    ['--type <type>', `Type of the issue: ${NEW_TYPES.join(', ')} (default: task)`],
+    ['--parent <key>', 'Create it in this epic, or as a subtask of this issue'],
+    ['--due <date>', 'Due date, such as 2027-01-31'],
+    ['--mine', 'Assign it to you'],
+  ],
   writes: true,
   values: ['type', 'parent', 'due'],
   flags: ['mine'],
@@ -176,6 +182,10 @@ const log: ShortCommand = {
   usage: 'bop log <key> <time> [--note <text>] [--on <date>]',
   summary: 'Log your work, for example bop log MAIN-13 1h30m',
   operations: ['issue-search', 'work-log-add'],
+  options: [
+    ['--note <text>', 'Add a note'],
+    ['--on <date>', 'Date of the work, such as 2027-01-31 (default: today)'],
+  ],
   writes: true,
   everySpace: true,
   values: ['note', 'on'],

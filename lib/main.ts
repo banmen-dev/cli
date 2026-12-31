@@ -1,6 +1,7 @@
 // bop コマンドの本体。終了コードを返す。node の組み込みは import しない（Banmen の Workers のテストから本物の app の fetch を渡して呼ぶため）。
 // 操作の定義は持たず、一覧は API から取る
-import { SHORT_COMMANDS, shortCommand } from './short.ts';
+import { PAGES, closest, pageText, wantsHelp } from './help.ts';
+import { SHORT_COMMANDS, helpText, shortCommand } from './short.ts';
 import { VERSION } from './version.ts';
 import type { Terminal } from './view.ts';
 
@@ -41,25 +42,50 @@ export type CliDeps = {
 export async function main(argv: string[], deps: CliDeps): Promise<number> {
   try {
     const command = argv[0] === '--help' || argv[0] === '-h' ? 'help' : argv[0];
-    if (command === '--version' || command === '-v') {
+    // 何も打たなければ使い方を出す。空の変数を渡したスクリプトが成功に見えないよう、使い方の誤りのまま終わる
+    if (command === undefined) {
+      deps.stderr(helpText() + '\n');
+      return 2;
+    }
+    const page = helpPageOf(argv);
+    if (page !== undefined) {
+      deps.stdout(page + '\n');
+      return 0;
+    }
+    if (VERSION_COMMANDS.includes(command)) {
       if (argv.length !== 1) throw usage(`unexpected extra arguments after ${command}`);
       deps.stdout(VERSION + '\n');
       return 0;
     }
-    if (command !== undefined && SHORT_COMMANDS.includes(command))
-      return await shortCommand(command, argv.slice(1), deps);
+    if (SHORT_COMMANDS.includes(command)) return await shortCommand(command, argv.slice(1), deps);
     if (command === 'licenses') return await licensesCommand(argv.slice(1), deps);
     if (command === 'config') return await configCommand(argv.slice(1), deps);
     if (command === 'ops') return await opsCommand(argv.slice(1), deps);
     if (command === 'call') return await callCommand(argv.slice(1), deps);
-    throw usage(
-      `the command must be one of ${SHORT_COMMANDS.join(', ')}, ops, call, config, update, mcp, licenses, --version, -v`,
-    );
+    throw usage(unknownCommand(command));
   } catch (error) {
     const report = reportOf(error);
     deps.stderr(report.text + '\n');
     return report.exitCode;
   }
+}
+
+const VERSION_COMMANDS = ['version', '--version', '-v', '-V'];
+
+// ops、call、config、update、mcp、version、licenses の --help の文。使い方を求めていなければ undefined。
+// トークンと設定を読まず、何も送らない。bop.ts は、update と mcp を直に走らせる前にこれを見る
+export function helpPageOf(argv: readonly string[]): string | undefined {
+  const [command = '', ...args] = argv;
+  if (!Object.hasOwn(PAGES, command) || !wantsHelp(args, ['json', 'allow-write'])) return undefined;
+  return pageText(PAGES[command]!);
+}
+
+// 打たれた語は出さない（トークンを渡されることがある）
+function unknownCommand(command: string): string {
+  if (command.startsWith('-'))
+    return 'unknown option before the command (put options after it, as in: bop list --mine)';
+  const near = closest(command, [...SHORT_COMMANDS, ...Object.keys(PAGES)]);
+  return `unknown command (${near === undefined ? '' : `did you mean "${near}"? `}run "bop help" to see the commands)`;
 }
 
 // 失敗の出力（標準エラーの JSON、MCP の isError の text）と終了コード。bop mcp も同じ形を使う
@@ -194,23 +220,36 @@ function checkedUrl(raw: string): string {
   return raw.replace(/\/+$/, '');
 }
 
+const CONFIG_KEYS = ['url', 'team', 'space', 'token'] as const;
+function configKeyOf(word: string | undefined, action: string): (typeof CONFIG_KEYS)[number] {
+  const key = CONFIG_KEYS.find((item) => item === word);
+  if (key === undefined) throw usage(`invalid key for config ${action} (choose from ${CONFIG_KEYS.join(', ')})`);
+  return key;
+}
+
+// 読み書きする接続先。どこにも名前が無ければ main で、main は無くてもよい
+function configTargetOf(options: Options, config: Config, deps: CliDeps): { name: string; named: boolean } {
+  const named = options.profile ?? settingEnvOf(deps, 'PROFILE') ?? (config.default_profile || undefined);
+  return { name: checkedProfileName(named ?? 'main'), named: named !== undefined };
+}
+
 async function configCommand(args: string[], deps: CliDeps): Promise<number> {
-  const { options, positional } = optionsOf(args);
+  const { options, positional, given } = optionsOf(args, JSON_FLAG);
   if (options.extra.length > 0 || options.team !== undefined || options.space !== undefined) {
     throw usage('unexpected extra arguments for config');
   }
+  const [action] = positional;
+  const isShow = action === 'show' || action === 'list';
+  if (given.length > 0 && !isShow) throw usage('only config show takes --json');
   const config = (await readConfig(deps)) ?? { profiles: {} };
-  if (positional[0] === 'set') {
-    const key = positional[1] as 'url' | 'team' | 'space' | 'token' | undefined;
-    if (!key || !['url', 'team', 'space', 'token'].includes(key)) throw usage('invalid key for config set');
+  if (action === 'set') {
+    const key = configKeyOf(positional[1], action);
     if (key === 'token') {
       if (positional.length !== 2) throw usage('give the token on standard input');
     } else {
       if (positional.length !== 3 || positional[2] === undefined) throw usage('config set needs a value');
     }
-    const profileName = checkedProfileName(
-      options.profile ?? settingEnvOf(deps, 'PROFILE') ?? config.default_profile ?? 'main',
-    );
+    const { name: profileName } = configTargetOf(options, config, deps);
     let value = positional[2]!;
     if (key === 'url') value = checkedUrl(value);
     if (key === 'token') {
@@ -223,7 +262,29 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     await writeConfig(deps, next);
     return 0;
   }
-  if (positional[0] === 'use') {
+  if (action === 'get' || action === 'unset') {
+    const key = configKeyOf(positional[1], action);
+    if (positional.length !== 2) throw usage(`config ${action} takes one key`);
+    if (action === 'get' && key === 'token') throw usage('the token is never shown (config show tells if it is set)');
+    const { name, named } = configTargetOf(options, config, deps);
+    // 名指しした接続先が無いのは打ち間違いか消し忘れ（connectionOf と同じ）
+    if (named && !hasProfile(config, name)) throw usage('the profile does not exist');
+    const value = hasProfile(config, name) ? config.profiles[name]![key] : undefined;
+    if (action === 'get') {
+      // 空の値は未設定と同じ
+      if (!value) throw new CliError('not_found', `${key} is not set in the config file`);
+      deps.stdout(value + '\n');
+      return 0;
+    }
+    // もう無いものを消すのは成功にする（何度打っても同じ結果になる）
+    if (value !== undefined) {
+      const next = structuredClone(config);
+      delete next.profiles[name]![key];
+      await writeConfig(deps, next);
+    }
+    return 0;
+  }
+  if (action === 'use') {
     const name = positional[1];
     if (positional.length !== 2 || name === undefined || !hasProfile(config, checkedProfileName(name))) {
       throw usage('give an existing profile');
@@ -232,41 +293,61 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     await writeConfig(deps, config);
     return 0;
   }
-  if (positional[0] === 'show' && positional.length === 1) {
+  if (isShow && positional.length === 1) {
     const shown = structuredClone(config);
     for (const profile of Object.values(shown.profiles)) if (profile.token !== undefined) profile.token = '********';
     deps.stdout(JSON.stringify(shown, null, 2) + '\n');
     return 0;
   }
-  throw usage('invalid config usage');
+  throw usage('invalid config usage (run "bop config --help")');
 }
 
 export type Options = { profile?: string; team?: string; space?: string; extra: string[] };
 
-function optionsOf(args: string[]): { positional: string[]; options: Options } {
+// --<名前>=<値> は --<名前> <値> と同じ。= の後ろは、名前と違って誤りの文に出さない（トークンを渡されることがある）
+export function splitOption(arg: string): [name: string, value: string | undefined] {
+  const at = arg.indexOf('=');
+  return at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
+}
+
+// flags は値を取らないオプション。-- の後は、ハイフンで始まる語もそのまま受ける
+function optionsOf(
+  args: readonly string[],
+  flags: readonly string[] = [],
+): { positional: string[]; options: Options; given: string[] } {
   const positional: string[] = [];
   const options: Options = { extra: [] };
+  const given: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
+    if (arg === '--') {
+      positional.push(...args.slice(i + 1));
+      break;
+    }
     if (!arg.startsWith('--')) {
       positional.push(arg);
       continue;
     }
-    const key = arg.slice(2);
-    const value = args[++i];
-    if (value === undefined || value.startsWith('--')) throw usage(`--${key} needs a value`);
+    const [key, assigned] = splitOption(arg);
+    if (flags.includes(key)) {
+      if (assigned !== undefined) throw usage(`--${key} takes no value`);
+      given.push(key);
+      continue;
+    }
+    const value = assigned ?? args[++i];
+    // = でつないだ値だけは、ハイフン2つで始まってもよい
+    if (value === undefined || (assigned === undefined && value.startsWith('--')))
+      throw usage(`--${key} needs a value`);
     if (key === 'profile' || key === 'team' || key === 'space') {
       if (options[key] !== undefined) throw usage(`--${key} is given more than once`);
       options[key] = value;
     } else options.extra.push(key, value);
   }
-  return { positional, options };
+  return { positional, options, given };
 }
 
-// ops と call はいつも JSON を出す。短いコマンドと同じ --json を付けても通す。
-// 値を取るオプションの直後のものは取り除かず、optionsOf に「値が無い」の誤りとして渡す
-const withoutJsonFlag = (args: string[]) =>
-  args.filter((arg, index) => arg !== '--json' || (args[index - 1]?.startsWith('--') ?? false));
+// ops、call、config show はいつも JSON を出す。短いコマンドと同じ --json を付けても通す
+const JSON_FLAG = ['json'];
 
 async function jsonOf(response: Response): Promise<unknown> {
   try {
@@ -391,7 +472,7 @@ async function licensesCommand(args: string[], deps: CliDeps): Promise<number> {
 }
 
 async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
-  const { positional, options } = optionsOf(withoutJsonFlag(args));
+  const { positional, options } = optionsOf(args, JSON_FLAG);
   if (positional.length > 1) throw usage('ops takes at most one operation name');
   if (options.extra.length > 0) throw usage('unexpected extra arguments for ops');
   const connection = await connectionOf(options, deps);
@@ -473,7 +554,7 @@ function parseInput(text: string | undefined): Record<string, unknown> {
 }
 
 async function callCommand(args: string[], deps: CliDeps): Promise<number> {
-  const { positional, options } = optionsOf(withoutJsonFlag(args));
+  const { positional, options } = optionsOf(args, JSON_FLAG);
   const name = positional.shift();
   if (!name || positional.length > 1) throw usage('call needs an operation name and at most one JSON argument');
   const keys = options.extra.filter((_, index) => index % 2 === 0);
@@ -568,14 +649,10 @@ export async function connectionFromArgs(
   args: string[],
   deps: CliDeps,
 ): Promise<{ connection: Connection; allowWrite: boolean }> {
-  // 値を取るフラグの直後の --allow-write は値の位置なので取り除かず、optionsOf に「値が無い」の誤りとして渡す
-  const isFlag = (arg: string, index: number) =>
-    arg === '--allow-write' && !['--profile', '--team', '--space'].includes(args[index - 1] ?? '');
-  const flags = args.filter(isFlag);
-  if (flags.length > 1) throw usage('--allow-write is given more than once');
-  const { positional, options } = optionsOf(args.filter((arg, index) => !isFlag(arg, index)));
+  const { positional, options, given } = optionsOf(args, ['allow-write']);
+  if (given.length > 1) throw usage('--allow-write is given more than once');
   if (positional.length > 0 || options.extra.length > 0) throw usage('unexpected extra arguments for mcp');
-  return { connection: await connectionOf(options, deps), allowWrite: flags.length === 1 };
+  return { connection: await connectionOf(options, deps), allowWrite: given.length === 1 };
 }
 
 // 最上位が oneOf/anyOf（discriminatedUnion）の入力は、分岐のどれかに項目があれば受け付け、分岐ごとの Schema を anyOf にまとめる
