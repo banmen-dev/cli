@@ -26,8 +26,22 @@ bop --version
 
 ### 更新と削除
 
-- 更新: 入れたときの1行をもう一度打つ。前の `bop` を置き換える
-- 削除: `rm ~/.local/bin/bop`（`BOP_INSTALL_DIR` で入れたならその下の `bop`）。設定も消すなら `~/.config/banmen/config.json`（下の「保存先」）を消す
+- 更新: `bop update` を打つ（下の「update」）。0.5.0 以前の `bop` にはこのコマンドが無いので、入れたときの1行をもう一度打つ
+- 削除: `rm ~/.local/bin/bop`（`BOP_INSTALL_DIR` で入れたならその下の `bop`）。設定も消すなら `~/.config/banmen/config.json`（下の「保存先」）を、控えも消すなら `~/.cache/banmen` を消す
+
+### 新しい版のお知らせ
+
+端末で `bop ops` か `bop call` を打ったとき、新しい版が出ていれば、結果の後に標準エラーへ1行出す。
+
+```
+A new version of bop is available: 0.6.0 -> 0.7.0. Run "bop update" to install it.
+```
+
+- 出すのは、標準出力と標準エラーがどちらも端末で、`install.sh` で入れた単体バイナリのときだけ。パイプ、スクリプト、CI（環境変数 `CI`）、`bop mcp`、ほかのコマンドでは、確かめも出しもしない。標準出力の JSON と終了コードは変わらない
+- 確かめる先は GitHub（`https://github.com/banmen-dev/cli/releases/latest`）で、多くても24時間に1回。要求に `bop` が付けるのは `User-Agent: bop` だけで、トークン、設定、使っている版は送らない。Banmen のサーバーには問い合わせない
+- コマンドと並べて確かめ、コマンドの開始から3秒で諦める。つながらなくても何も出さず、次に確かめるのは24時間後
+- 確かめた日時は `$XDG_CACHE_HOME/banmen/update-check`（既定は `~/.cache/banmen/update-check`）の更新日時で持つ。書けないときは確かめない
+- 止めるときは、環境変数 `BOP_NO_UPDATE_CHECK=1` を付ける（空、`0`、`false` は付いていないのと同じ）
 
 ### ソースから動かす
 
@@ -112,9 +126,10 @@ bop mcp --team /me
 
 | 結果 | 出力 | 終了コード |
 | --- | --- | --- |
-| 成功 | 標準出力に JSON | 0 |
+| 成功 | 標準出力に JSON（`bop update` は `--json` のとき） | 0 |
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error", "cf_ray"}`（下の「エラーの原因を追う」） | 1 |
 | 使い方の誤り（対象の操作を送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
+| `bop update` の失敗（`update_failed`） | 標準エラーに `{"error": {"code": "update_failed", …}}` | 1 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
 誤りの `message` と `install.sh` の案内は英語で出す。呼び手は `code` と終了コードで分岐する（`message` の文は変わりうる）。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す。
@@ -153,6 +168,28 @@ claude mcp add banmen-write -- bop mcp --profile <書き込みの接続先> --al
 - チーム: トークンはアカウントのすべてのチームに効く。チームを確実に分けるにはトークンを分ける
 - 環境変数: `BANMEN_URL` と `BANMEN_TOKEN` の組は `--profile` を明示しても設定に勝つ。Claude Code は起動したシェルの環境変数を道具のサーバーに引き継ぐので、読み取りだけで使うなら、書き込みのトークンの組を `export` したまま Claude Code を起動しない。`BANMEN_TOKEN` だけが残っていて、`--profile` の接続先が `url` か `token` を持つと、`bop mcp` は起動の誤りで終わる
 - 標準出力は MCP のプロトコル専用。接続先の誤りは標準エラーに JSON を出して終了コード 2 で終わる
+
+### update
+
+```bash
+bop update          # Updated bop 0.6.0 -> 0.7.0 (/home/aoba/.local/bin/bop)
+bop update --json
+```
+
+最新の Release を確かめ、使っている版より新しければ、動いている `bop` を置き換える。結果は標準出力に1行で出し、`--json` を付けると JSON で出す。誤りはどちらでも、ほかのコマンドと同じ JSON（上の「出力と終了コード」）。
+
+```json
+{ "version": "0.7.0", "previous_version": "0.6.0", "updated": true, "path": "/home/aoba/.local/bin/bop" }
+```
+
+- もう最新なら、何も落とさずその旨を出して 0（JSON では `"updated": false`）
+- 入れる版の `install.sh` を Release から落として `sh` で走らせる。入れたときと同じく `curl` が要り、`checksums.txt` の SHA-256 と合い、新しいバイナリがその端末で起動できたときだけ置き換える。途中で失敗したら、前の `bop` がそのまま残る
+- 置き場所は、いま動いている `bop` と同じ場所（シンボリックリンクから呼んだときは、その先の実体）。`BOP_INSTALL_DIR` と `BOP_VERSION` は見ない。前の版に戻すときは `install.sh` に `BOP_VERSION` を付けて打つ
+- `install.sh` で入れた `bop` だけが使える。ソースから動かしたときと、ファイルの名前が `bop` でないときは使い方の誤り（2）
+- プレリリースには上げない
+- 動いている `bop mcp` は、起動し直すまで前の版のまま
+- つなぐ先は GitHub だけ。トークンと設定を読まず、Banmen のサーバーには何も送らない
+- `BOP_DOWNLOAD_URL`（`https:` か `file:`）があれば、公式の Release の代わりに、そこの `install.sh` と資産を使う。版は比べない
 
 ### licenses
 

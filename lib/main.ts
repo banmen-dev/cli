@@ -33,7 +33,7 @@ export type CliDeps = {
   catalogStore?: CatalogStore;
 };
 
-// 終了コード: API のエラーと応答の誤りは 1、使い方の誤りは 2、fetch が投げたときは 3
+// 終了コード: API のエラー、応答の誤り、更新の失敗は 1、使い方の誤りは 2、fetch が投げたときは 3
 export async function main(argv: string[], deps: CliDeps): Promise<number> {
   try {
     const command = argv[0];
@@ -46,7 +46,7 @@ export async function main(argv: string[], deps: CliDeps): Promise<number> {
     if (command === 'config') return await configCommand(argv.slice(1), deps);
     if (command === 'ops') return await opsCommand(argv.slice(1), deps);
     if (command === 'call') return await callCommand(argv.slice(1), deps);
-    throw usage('the command must be one of ops, call, config, mcp, licenses, --version, -v');
+    throw usage('the command must be one of ops, call, config, update, mcp, licenses, --version, -v');
   } catch (error) {
     const report = reportOf(error);
     deps.stderr(report.text + '\n');
@@ -90,7 +90,7 @@ export type JsonSchema = {
   enum?: unknown[];
 };
 
-export type CliErrorCode = 'usage' | 'connection_failed' | 'invalid_response';
+export type CliErrorCode = 'usage' | 'connection_failed' | 'invalid_response' | 'update_failed';
 export class CliError extends Error {
   readonly code: CliErrorCode;
   constructor(code: CliErrorCode, message: string) {

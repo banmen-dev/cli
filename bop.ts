@@ -4,6 +4,8 @@ import { isAbsolute } from 'node:path';
 import { fileCatalogStore } from './lib/catalog-file.ts';
 import { fileConfigStore } from './lib/config-file.ts';
 import { CliError, main, reportOf, type CliDeps } from './lib/main.ts';
+import { claimCheck, installedBop } from './lib/update-files.ts';
+import { runUpdate, withUpdateNotice, type UpdateDeps } from './lib/update.ts';
 
 // 単体バイナリの中の Bun は、BUN_CONFIG_VERBOSE_FETCH があると要求のヘッダー（Authorization のトークン）を標準エラーに出す。
 // Bun が起動の時点で読むので、ここで変数を消しても止まらない。付いていたら何も読まず送らずに止める（Node で動かすときも同じにする）
@@ -54,10 +56,21 @@ const deps: CliDeps = {
   notice: embeddedNotice,
   catalogStore: fileCatalogStore(`${cacheHome}/banmen/operations`),
 };
+const updateDeps: UpdateDeps = {
+  fetch,
+  env: process.env,
+  stdout: deps.stdout,
+  stderr: deps.stderr,
+  installed: installedBop(process.execPath, process.env),
+  interactive: Boolean(process.stdout.isTTY && process.stderr.isTTY),
+  claimCheck: () => claimCheck(`${cacheHome}/banmen/update-check`),
+};
 if (argv[0] === 'mcp') {
   // SDK は bop mcp のときだけ読む（ほかのコマンドの起動を遅くしない）
   const { runMcp } = await import('./lib/mcp-server.ts');
   process.exitCode = await runMcp(argv.slice(1), deps);
+} else if (argv[0] === 'update') {
+  process.exitCode = await runUpdate(argv.slice(1), updateDeps);
 } else {
-  process.exitCode = await main(argv, deps);
+  process.exitCode = await withUpdateNotice(argv[0], updateDeps, () => main(argv, deps));
 }
