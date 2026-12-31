@@ -90,6 +90,8 @@ function banmen(
         resolve({ code, stdout, stderr });
       },
     );
+    // 標準入力を読まないコマンドが先に終わると EPIPE になる。合否は終了コードと出力で決める
+    child.stdin!.on('error', () => {});
     child.stdin!.end(stdin);
   });
 }
