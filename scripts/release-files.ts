@@ -51,7 +51,7 @@ function relinkGuide(bopVersion: string, bunVersion: string): string {
     ].join('\n'),
     [
       `1. 上のソースで、debug ではなくリリースビルドの Bun を作り（debug ビルドの \`bun --version\` は \`_debug\` が付き、手順 2 の版の検査を通らない）、\`bun --version\` が \`.bun-version\`（${bunVersion}）と同じ版を返す \`bun\` を PATH の先頭に置く`,
-      '2. bop のソースの根で `pnpm install --frozen-lockfile` を走らせてから、`node scripts/build.ts --host` を走らせる。`dist/bop` に、PATH の `bun` を含む単体バイナリができる',
+      `2. bop のソースの根で \`pnpm install --frozen-lockfile\` と \`node scripts/set-version.ts ${bopVersion}\` を走らせてから、\`node scripts/build.ts --host\` を走らせる。\`dist/bop\` に、PATH の \`bun\` を含む単体バイナリができる`,
     ].join('\n'),
     `\`scripts/build.ts\` は \`bun build bop.ts ${COMPILE_FLAGS.join(' ')} --outfile=dist/bop\` を走らせる（\`--target\` を付けないので、実行した \`bun\` がそのままバイナリに入る）。この \`bun build\` だけを直に打たない。表記の埋め込みはこのスクリプトが先に済ませるので、直に打つと \`bop licenses\` が使えないバイナリができる。`,
   ].join('\n\n');
@@ -90,8 +90,8 @@ export function checksumsOf(files: readonly { name: string; bytes: Uint8Array }[
   );
 }
 
-// タグ v<版> が package.json の version と同じときだけ出す。Release の版と bop --version を食い違わせないため
-export function releaseVersionOf(tag: string, version: string): string {
-  if (tag !== `v${version}`) throw new Error(`タグ ${tag} が package.json の version（${version}）と合わない`);
-  return version;
+// package.json の中身の version を、次の Release の版に替える。形は release-drafter が出す X.Y.Z か X.Y.Z-rc.N だけを受ける
+export function withVersion(packageJson: string, version: string): string {
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/.test(version)) throw new Error(`版の形が違う: ${version}`);
+  return JSON.stringify({ ...(JSON.parse(packageJson) as object), version }, null, 2) + '\n';
 }

@@ -15,11 +15,24 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` の版�
 
 ## リリース
 
-`.github/workflows/release.yml` が、`v*` のタグの push で4つの対象のバイナリを作り、対象の OS のランナーでテストと `install.sh` を通してから、Release に7つの資産（バイナリ4、`install.sh`、`THIRD_PARTY_LICENSES.md`、`checksums.txt`）を置く。PR でも作って確かめるところまで走る。
+出すのは、人が GitHub の Releases の画面で下書きを publish する操作だけ。タグは publish のときに GitHub が打つ。
 
-1. `package.json` の `version` を上げる PR を出してマージする
-2. 人の確認を取ってから、マージした `main` の先頭に `v<版>` のタグを打って push する（Release の公開は外向きの操作で、`install.sh` の利用者にすぐ届く）。版に `-` を含むタグ（`v0.2.0-rc.1`）はプレリリースになり、`releases/latest` には出ない
-3. ワークフローの成功と、Release の7つの資産を確かめる。タグと `version` が違うと build のジョブで止まる
+1. PR をマージすると、`.github/workflows/release.yml` が次の版を決め、4つの対象のバイナリを作り、対象の OS のランナーでテストと `install.sh` を通してから、7つの資産（バイナリ4、`install.sh`、`THIRD_PARTY_LICENSES.md`、`checksums.txt`）を載せた下書きの Release に置き換える
+2. 人が [Releases](https://github.com/banmen-dev/cli/releases) で `v<版>` の下書きを開き、ノートを確かめて publish する。`install.sh` の利用者にすぐ届く
+
+版とノート
+
+- 次の版は、前の Release から後にマージした PR のタイトルの種別で決まる（`.github/release-drafter.yml`）。`feat:` があれば minor、無ければ patch。`feat!:` も 0.x のあいだは minor。1.0.0 からの非互換の変更は、人が PR に `release:breaking` のラベルを付けて major にする
+- `package.json` の `version` は `0.0.0-dev` のまま変えない。ワークフローが作る前に次の版を書く（`scripts/set-version.ts`。コミットはしない）
+- 下書きのノートを手で直しても、次のマージで作り直される。直すのは publish の直前にする
+
+気を付けること
+
+- 公開した Release は変えられず、資産も後から足せない（リポジトリの immutable releases）。消しても同じタグは使い直せない。Release の画面の「Draft a new release」とタグの手での push は使わない。資産の無い Release が `releases/latest` になり、`install.sh` と `bop update` が失敗する
+- 「準備中（publish しない）」の下書きは、資産を載せている途中のもの。間違えて publish しても、版のタグは使われず、`releases/latest` も動かない。前の下書きは、新しい下書きがそろうまで publish できる
+- テストか `install.sh` の確かめが落ちると、新しい下書きはできず、前の下書きが前のコミットと資産のまま残る。どこまでの変更が入った下書きかは、ノートに並ぶ PR で分かる。落ちたジョブは Actions から走らせ直す
+- ワークフローの途中で前の下書きを publish すると、同じ版は使えないので draft のジョブが落ちる。全部のジョブを走らせ直すと、次の版で作り直す
+- プレリリース（`v0.7.0-rc.0` など）は、Actions の release を main で手で走らせ、`prerelease` を選ぶ。できた下書きを publish する。`releases/latest` には出ない
 
 ## 守ること
 
@@ -28,5 +41,6 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` の版�
 - `package.json` の `exports` に出す3つ（`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）は Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
 - どの出力にもトークンと設定の中身を出さない。誤りの message に URL やトークンを入れない
 - 配布済みの `bop update` は、`releases/latest` の転送先（`/releases/tag/v<版>`）で版を知り、その版の `install.sh` を `sh -c` で走らせる。渡すのは `BOP_INSTALL_DIR` と `BOP_VERSION` だけ。タグの形、資産の `install.sh` の名前、この2つの環境変数の意味、失敗したら前の `bop` を残すことを変えると、古い `bop` が更新できなくなる
-- 版は `package.json` の `version` の1か所に置く（`lib/version.ts` が JSON の import で読む）。上げたら `v<版>` のタグを打つ
+- 版は `package.json` の `version` の1か所から読む（`lib/version.ts` が JSON の import で読む）。値はリリースのワークフローだけが書き、PR では変えない。`bop update` の「もう最新」のテストは、正式な版が書いてあるときだけ走る（リリースのワークフロー）
+- PR のタイトルは `feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`test:`、`ci:` のどれかで始める。次の版とノートの分類が決まる
 - 例のデータはすべて架空にし、実在の名前を混ぜない
