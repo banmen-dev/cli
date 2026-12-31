@@ -250,9 +250,10 @@ Bun は LGPL-2 の JavaScriptCore（と WebKit）を静的に結合している�
 # 差し替えた Bun（リリースビルド）を PATH の先頭に置く。`bun --version` が `.bun-version` と同じ版を返すこと
 # （debug ビルドは `_debug` が付くので、`scripts/build.ts` の版の検査を通らない）
 pnpm install --frozen-lockfile
+node scripts/set-version.ts <版>  # package.json に版を書く（リポジトリの中は 0.0.0-dev）
 node scripts/build.ts --host    # dist/bop に、PATH の bun を含む単体バイナリを作る
 ```
 
 - `--host` は `bun build bop.ts <COMPILE_FLAGS> --outfile=dist/bop` を走らせる。`COMPILE_FLAGS` は `scripts/release-files.ts` の定義で、実行した場所の dotenv 形式のファイルと `bunfig.toml` などを読まない指定。`--target` を付けないので、実行した `bun` がそのままバイナリに入る。この `bun build` だけを直に打たない。表記の埋め込みは `scripts/build.ts` が先に済ませるので、直に打つと `bop licenses` が使えないバイナリができる
 - `dist/` を作り直し、`bop` と表記の `THIRD_PARTY_LICENSES.md` だけを置く。同じ手順を、表記の中にも書いている（`bop licenses`）
-- bop のソースの URL は、`package.json` の `version` のタグを指す。タグでないコミットから作ったバイナリでは、中身と違うコミットを指しうる（Release のバイナリはタグから作る）
+- bop のソースの URL は、`package.json` の `version` のタグを指す。`package.json` の `version` は `0.0.0-dev` で、Release のバイナリはワークフローが版を書いてから作り、作ったコミットにその版のタグが付く。版を書かずに作ったバイナリや、別のコミットから作ったバイナリでは、無いタグや中身と違うコミットを指しうる

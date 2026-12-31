@@ -2,14 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import {
-  checksumsOf,
-  COMPILE_FLAGS,
-  packageRootsOf,
-  releaseVersionOf,
-  TARGETS,
-  thirdPartyNotice,
-} from './release-files.ts';
+import { checksumsOf, COMPILE_FLAGS, packageRootsOf, TARGETS, thirdPartyNotice, withVersion } from './release-files.ts';
 
 describe('packageRootsOf', () => {
   test('pnpm の置き方と scope 付きの名前から、パッケージの根を重ねずに出し、自分のソースは含めない', () => {
@@ -74,6 +67,7 @@ describe('thirdPartyNotice', () => {
       'https://github.com/oven-sh/WebKit',
       '`cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`',
       '`.bun-version`（1.3.11）',
+      'node scripts/set-version.ts 0.2.1',
       'node scripts/build.ts --host',
       COMPILE_FLAGS.join(' '),
     ])
@@ -98,13 +92,21 @@ describe('checksumsOf', () => {
   });
 });
 
-describe('releaseVersionOf', () => {
-  test('タグが v<version> と同じときだけ版を返す', () => {
-    assert.equal(releaseVersionOf('v0.2.0', '0.2.0'), '0.2.0');
-    assert.equal(releaseVersionOf('v0.2.0-rc.1', '0.2.0-rc.1'), '0.2.0-rc.1');
-    for (const tag of ['0.2.0', 'v0.2.1', 'v0.2.0-rc.1', 'vv0.2.0']) {
-      assert.throws(() => releaseVersionOf(tag, '0.2.0'), /合わない/);
+describe('withVersion', () => {
+  const source = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+
+  test('version だけを替え、ほかの欄と順は残す', () => {
+    for (const version of ['0.7.0', '0.7.0-rc.1']) {
+      const replaced = withVersion(source, version);
+      assert.deepEqual(JSON.parse(replaced), { ...(JSON.parse(source) as object), version });
+      assert.deepEqual(Object.keys(JSON.parse(replaced) as object), Object.keys(JSON.parse(source) as object));
+      assert.ok(replaced.endsWith('}\n'));
     }
+  });
+
+  test('版の形でないものは断る', () => {
+    for (const version of ['', 'v0.7.0', '0.7', '0.7.0-', '0.7.0 ', '0.7.0"', 'latest'])
+      assert.throws(() => withVersion(source, version), /版の形/);
   });
 });
 

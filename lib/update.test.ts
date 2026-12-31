@@ -6,6 +6,9 @@ import { VERSION } from './version.ts';
 
 const RELEASES = 'https://github.com/banmen-dev/cli/releases';
 const NEWER = '99.1.2';
+// releases/latest は正式な版だけを指す。ソースの版（0.0.0-dev）とプレリリースより古い正式な版や同じ版は作れないので、
+// 「もう最新」のテストは飛ばす。PR と main のリリースのワークフローが、次の版を書いてから走らせる
+const skip = VERSION.includes('-') ? 'package.json の version が正式な版でない' : false;
 const TOKEN = `bnp_${'U'.repeat(43)}`;
 
 type Sent = { url: string; method: string; redirect: string | undefined; headers: Record<string, string> };
@@ -110,24 +113,31 @@ describe('bop update', () => {
   });
 
   for (const latest of [VERSION, '0.0.1']) {
-    test(`最新の版が ${latest === VERSION ? '同じ' : '古い'}なら、何も落とさず updated: false で 0`, async () => {
-      const w = world({ latest: () => latestIs(latest) });
-      assert.equal(await runUpdate(['--json'], w.deps), 0);
-      assert.equal(w.sent.length, 1);
-      assert.deepEqual(w.installs, []);
-      assert.deepEqual(JSON.parse(w.output().stdout), {
-        version: VERSION,
-        previous_version: VERSION,
-        updated: false,
-        path: '/opt/lantern/bop',
-      });
-    });
+    test(
+      `最新の版が ${latest === VERSION ? '同じ' : '古い'}なら、何も落とさず updated: false で 0`,
+      { skip },
+      async () => {
+        const w = world({ latest: () => latestIs(latest) });
+        assert.equal(await runUpdate(['--json'], w.deps), 0);
+        assert.equal(w.sent.length, 1);
+        assert.deepEqual(w.installs, []);
+        assert.deepEqual(JSON.parse(w.output().stdout), {
+          version: VERSION,
+          previous_version: VERSION,
+          updated: false,
+          path: '/opt/lantern/bop',
+        });
+      },
+    );
   }
 
   test('--json が無ければ、読む文を1行出す', async () => {
     const updated = world();
     assert.equal(await runUpdate([], updated.deps), 0);
     assert.equal(updated.output().stdout, `Updated bop ${VERSION} -> ${NEWER} (/opt/lantern/bop)\n`);
+  });
+
+  test('もう最新のときも、読む文を1行出す', { skip }, async () => {
     const latest = world({ latest: () => latestIs(VERSION) });
     assert.equal(await runUpdate([], latest.deps), 0);
     assert.equal(latest.output().stdout, `bop ${VERSION} is already the latest version\n`);
