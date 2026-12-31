@@ -5,6 +5,7 @@ import { fileCatalogStore } from './lib/catalog-file.ts';
 import { fileConfigStore } from './lib/config-file.ts';
 import { CliError, helpPageOf, main, reportOf, type CliDeps } from './lib/main.ts';
 import { claimCheck, installedBop } from './lib/update-files.ts';
+import { runUninstall } from './lib/uninstall.ts';
 import { runUpdate, withUpdateNotice, type UpdateDeps } from './lib/update.ts';
 import { terminalOf } from './lib/view.ts';
 
@@ -28,7 +29,10 @@ const xdgHome = (value: string | undefined, fallback: string) =>
 const configHome = xdgHome(process.env.XDG_CONFIG_HOME, '.config');
 const cacheHome = xdgHome(process.env.XDG_CACHE_HOME, '.cache');
 // 置き場所はコマンド名（bop）ではなくサービスの名前（banmen）にする。設定はサービスに結びつく
-const config = fileConfigStore(`${configHome}/banmen/config.json`);
+const configPath = `${configHome}/banmen/config.json`;
+// 控え。どれも、下の bop uninstall の caches に並べて消す
+const catalogDir = `${cacheHome}/banmen/operations`;
+const updateCheckPath = `${cacheHome}/banmen/update-check`;
 const argv = process.argv.slice(2);
 
 // scripts/build.ts がコンパイルの前に置く notice.generated.md を、text の import でバイナリに埋め込む。
@@ -53,9 +57,9 @@ const deps: CliDeps = {
       chunks.push(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
     return new TextDecoder().decode(Buffer.concat(chunks));
   },
-  config,
+  config: fileConfigStore(configPath),
   notice: embeddedNotice,
-  catalogStore: fileCatalogStore(`${cacheHome}/banmen/operations`),
+  catalogStore: fileCatalogStore(catalogDir),
   terminal: terminalOf(process.stdout, process.env),
 };
 const updateDeps: UpdateDeps = {
@@ -65,7 +69,7 @@ const updateDeps: UpdateDeps = {
   stderr: deps.stderr,
   installed: installedBop(process.execPath, process.env),
   interactive: Boolean(process.stdout.isTTY && process.stderr.isTTY),
-  claimCheck: () => claimCheck(`${cacheHome}/banmen/update-check`),
+  claimCheck: () => claimCheck(updateCheckPath),
 };
 const wantsPage = helpPageOf(argv) !== undefined;
 const runsMcp = argv[0] === 'mcp' && !wantsPage;
@@ -82,6 +86,14 @@ if (runsMcp) {
   process.exitCode = await runMcp(argv.slice(1), deps);
 } else if (argv[0] === 'update' && !wantsPage) {
   process.exitCode = await runUpdate(argv.slice(1), updateDeps);
+} else if (argv[0] === 'uninstall' && !wantsPage) {
+  process.exitCode = await runUninstall(argv.slice(1), {
+    stdout: deps.stdout,
+    stderr: deps.stderr,
+    installed: updateDeps.installed?.path,
+    config: configPath,
+    caches: [catalogDir, updateCheckPath],
+  });
 } else {
   process.exitCode = await withUpdateNotice(argv[0], updateDeps, () => main(argv, deps));
 }

@@ -471,6 +471,7 @@ Other commands:
   bop ops [<operation>]  Show the operations and their schemas in JSON
   bop config             Set the token, team, and space
   bop update             Install the newest version of bop
+  bop uninstall          Delete bop and its cache
   bop mcp                Run the MCP server for AI tools
   bop version            Show the version (also --version, -v)
   bop licenses           Show the licenses of the bundled software

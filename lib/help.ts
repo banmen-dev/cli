@@ -40,7 +40,7 @@ export function pageText({ summary, usage, options = [], notes = [] }: HelpPage)
 
 const SPACE_ID_OPTION: HelpEntry = ['--space <id>', 'Use this space instead of the default'];
 
-// main.ts の main と、bop.ts が直に走らせる update と mcp の使い方
+// main.ts の main と、bop.ts が直に走らせる update、uninstall、mcp の使い方
 export const PAGES: Readonly<Record<string, HelpPage>> = {
   ops: {
     summary: 'Show the operations of the server and their schemas in JSON',
@@ -83,6 +83,14 @@ export const PAGES: Readonly<Record<string, HelpPage>> = {
     summary: 'Install the newest version of bop',
     usage: ['bop update'],
     options: [['--json', 'Print the result as JSON']],
+  },
+  uninstall: {
+    summary: 'Delete bop and its cache. The config file is kept',
+    usage: ['bop uninstall [--purge]'],
+    options: [
+      ['--purge', 'Also delete the config file, which can hold your API token'],
+      ['--json', 'Print the result as JSON'],
+    ],
   },
   mcp: {
     summary: 'Run the MCP server for AI tools on standard input and output',
