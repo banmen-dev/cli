@@ -92,17 +92,41 @@ function flatten(
   return { schema, note: notes.length > 0 ? `branches: ${notes.join(' / ')}` : '' };
 }
 
+// 接続先がチームを決めていないとき、チームの中の操作に足す引数。形は URL でつなぐ MCP と同じ。操作の入力は最上位にこの名前を使わない（本体のテストが見る）
+const TEAM_ARGUMENT = 'team';
+const teamArgumentSchema = {
+  type: 'string',
+  description: 'Slug of the team to operate on. Use a value from teams in my-teams (me is your personal team).',
+};
+const takesTeam = (operation: CallableOperation, connection: Connection) =>
+  !connection.team && operation.scope !== 'outside';
+
+// 引数の team を接続先にする。スペースはチームごとに違うので、接続先の既定は使わない。
+// slug の形でない値は URL の別の場所を指しうるので、送る前に断る
+function connectionTo(connection: Connection, team: unknown): Connection {
+  if (typeof team !== 'string' || team === '') throw usage('team is required: use a slug from my-teams');
+  if (team !== '/me' && !/^[A-Za-z0-9~_-]+$/.test(team)) throw usage('team must be a slug from my-teams');
+  // my-teams が返す me は、いまの個人用だけを指す（前からの共有チームは ~me）
+  return { url: connection.url, token: connection.token, team: team === 'me' ? '/me' : team };
+}
+
 function toolOf(operation: CatalogOperation, connection: Connection): McpTool {
+  const asksTeam = takesTeam(operation, connection);
   const { schema, note } = flatten(
     { ...operation.input_schema },
     // space_id は接続先が補えるので、必須から外す。補うのは banmen call と同じく scope が space の操作だけ
-    Boolean(connection.space) && operation.scope === 'space',
+    Boolean(connection.space) && operation.scope === 'space' && !asksTeam,
   );
+  const { properties, required } = branchOf(schema)!;
+  const withTeam = asksTeam && {
+    properties: { [TEAM_ARGUMENT]: teamArgumentSchema, ...properties },
+    required: [TEAM_ARGUMENT, ...required],
+  };
   const description = typeof operation.description === 'string' ? operation.description : '';
   return {
     name: operation.name,
     description: note === '' ? description : `${description}\n${note}`,
-    inputSchema: { ...schema, type: 'object' },
+    inputSchema: { ...schema, ...withTeam, type: 'object' },
     annotations: { readOnlyHint: operation.mode === 'read' },
   };
 }
@@ -138,10 +162,15 @@ export async function callTool(
       return found;
     });
     const input = { ...args };
+    let target = connection;
+    if (takesTeam(operation, connection)) {
+      target = connectionTo(connection, input[TEAM_ARGUMENT]);
+      delete input[TEAM_ARGUMENT];
+    }
     // 接続先がスペースを持つとき、null と空文字の space_id は省いたものとして補う（AI が空欄を埋めて渡すため。banmen call は変えない）
-    if (connection.space && operation.scope === 'space' && (input.space_id === null || input.space_id === ''))
+    if (target.space && operation.scope === 'space' && (input.space_id === null || input.space_id === ''))
       delete input.space_id;
-    const body = await callOperation(deps, connection, operation, input, catalogVersion);
+    const body = await callOperation(deps, target, operation, input, catalogVersion);
     return { content: [{ type: 'text', text: JSON.stringify(body) }] };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: reportOf(error).text }] };
