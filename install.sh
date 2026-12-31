@@ -1,10 +1,11 @@
 #!/bin/sh
-# bop を GitHub Releases から入れる。
+# banmen を GitHub Releases から入れる。
 #   curl -fsSL https://github.com/banmen-dev/cli/releases/latest/download/install.sh | sh
 # 環境変数
-#   BOP_INSTALL_DIR   置き場所（既定は ~/.local/bin）。sudo は使わない
-#   BOP_VERSION       入れる版（例 0.2.0）。既定は最新の Release
-#   BOP_DOWNLOAD_URL  資産を落とす場所（https: か file:）。公式の Release の代わりに使う
+#   BANMEN_INSTALL_DIR   置き場所（既定は ~/.local/bin）。sudo は使わない
+#   BANMEN_VERSION       入れる版（例 0.9.0）。既定は最新の Release
+#   BANMEN_DOWNLOAD_URL  資産を落とす場所（https: か file:）。公式の Release の代わりに使う
+# 0.8.0 までのコマンド名は bop。bop update が BOP_INSTALL_DIR と BOP_VERSION を渡してこのスクリプトを走らせるので、BOP_ の名前も読み続ける
 #
 # 本体は main の中に置き、最後の行で呼ぶ。curl | sh で途中までしか届かなかったとき、届いた分だけを実行しないため。
 # 変数の直後に全角の文字を続けるときは ${名前} と書く（macOS の /bin/sh の bash 3.2 は、UTF-8 のロケールで全角の文字を変数名に含める）
@@ -12,8 +13,12 @@ set -eu
 
 RELEASES=https://github.com/banmen-dev/cli/releases
 
+BANMEN_INSTALL_DIR=${BANMEN_INSTALL_DIR:-${BOP_INSTALL_DIR:-}}
+BANMEN_VERSION=${BANMEN_VERSION:-${BOP_VERSION:-}}
+BANMEN_DOWNLOAD_URL=${BANMEN_DOWNLOAD_URL:-${BOP_DOWNLOAD_URL:-}}
+
 fail() {
-  printf 'bop install: %s\n' "$1" >&2
+  printf 'banmen install: %s\n' "$1" >&2
   exit 1
 }
 
@@ -54,14 +59,18 @@ download() {
   curl -fsSL --retry 3 --proto '=https,file' --proto-redir '=https' -o "$2" "$1"
 }
 
+expected_sum() {
+  awk -v name="$1" '$2 == name { print $1 }' "$work/checksums.txt"
+}
+
 # 置き場所を、末尾のスラッシュを外した絶対パスにする。PATH の案内と、PATH に入っているかの判定に使うため
 install_dir() {
-  if [ -n "${BOP_INSTALL_DIR:-}" ]; then
-    target=$BOP_INSTALL_DIR
+  if [ -n "$BANMEN_INSTALL_DIR" ]; then
+    target=$BANMEN_INSTALL_DIR
   elif [ -n "${HOME:-}" ]; then
     target=$HOME/.local/bin
   else
-    fail 'HOME or BOP_INSTALL_DIR is required'
+    fail 'HOME or BANMEN_INSTALL_DIR is required'
   fi
   case $target in
     /*) ;;
@@ -75,25 +84,25 @@ main() {
   # 判定と道具の確かめは、何かを落とす前に済ませる
   os=$(detect_os) || unsupported
   arch=$(detect_arch "$os") || unsupported
-  asset="bop-${os}-${arch}"
+  asset="banmen-${os}-${arch}"
 
   command -v curl >/dev/null 2>&1 || fail 'curl is required'
   command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail 'sha256sum or shasum is required to compute SHA-256'
 
-  if [ -n "${BOP_DOWNLOAD_URL:-}" ]; then
-    base=$BOP_DOWNLOAD_URL
+  if [ -n "$BANMEN_DOWNLOAD_URL" ]; then
+    base=$BANMEN_DOWNLOAD_URL
     # checksums.txt も同じ場所から来るので、照合は場所そのものの正しさを保証しない
-    printf 'bop install: downloading from a location that is not the official Release (%s)\n' "$base" >&2
-  elif [ -n "${BOP_VERSION:-}" ]; then
-    case $BOP_VERSION in
-      *[!0-9A-Za-z.-]*) fail "BOP_VERSION has an invalid format (for example 0.2.0)" ;;
+    printf 'banmen install: downloading from a location that is not the official Release (%s)\n' "$base" >&2
+  elif [ -n "$BANMEN_VERSION" ]; then
+    case $BANMEN_VERSION in
+      *[!0-9A-Za-z.-]*) fail "BANMEN_VERSION has an invalid format (for example 0.9.0)" ;;
     esac
-    base="$RELEASES/download/v${BOP_VERSION}"
+    base="$RELEASES/download/v${BANMEN_VERSION}"
   else
     base="$RELEASES/latest/download"
   fi
   dir=$(install_dir) || exit 1
-  [ -d "$dir/bop" ] && fail "cannot install: ${dir}/bop is a directory"
+  [ -d "$dir/banmen" ] && fail "cannot install: ${dir}/banmen is a directory"
 
   work=$(mktemp -d)
   staged=
@@ -101,22 +110,32 @@ main() {
   trap 'exit 1' HUP INT TERM
 
   download "$base/checksums.txt" "$work/checksums.txt" || fail "cannot download checksums.txt (${base})"
+  expected=$(expected_sum "$asset")
+  if [ -z "$expected" ]; then
+    [ -z "$(expected_sum "bop-${os}-${arch}")" ] ||
+      fail "this version still has the old name, bop. Install it with its own script: curl -fsSL ${base}/install.sh | BOP_VERSION=${BANMEN_VERSION:-<version>} sh"
+    fail "checksums.txt has no entry for ${asset}"
+  fi
   download "$base/$asset" "$work/$asset" || fail "cannot download ${asset} (${base})"
-
-  expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$work/checksums.txt")
-  [ -n "$expected" ] || fail "checksums.txt has no entry for ${asset}"
   [ "$(sha256 "$work/$asset")" = "$expected" ] || fail "the SHA-256 of ${asset} does not match checksums.txt; nothing was installed"
 
   # 同じディレクトリに一時の名前で写し、起動できると確かめてから名前を替える。
-  # 前の bop を、書きかけのファイルや動かないバイナリ（musl や noexec の環境）で置き換えないため
+  # 前の banmen を、書きかけのファイルや動かないバイナリ（musl や noexec の環境）で置き換えないため
   mkdir -p "$dir"
-  staged=$(mktemp "$dir/.bop.XXXXXX")
+  staged=$(mktemp "$dir/.banmen.XXXXXX")
   cat "$work/$asset" >"$staged"
   chmod 755 "$staged"
-  version=$("$staged" --version 2>/dev/null) || fail "${asset} cannot run in this environment; the previous bop was kept"
-  mv -f "$staged" "$dir/bop"
+  version=$("$staged" --version 2>/dev/null) || fail "${asset} cannot run in this environment; the previous banmen was kept"
+  mv -f "$staged" "$dir/banmen"
   staged=
-  printf 'installed bop %s at %s\n' "$version" "$dir/bop"
+  printf 'installed banmen %s at %s\n' "$version" "$dir/banmen"
+
+  # 前の名前の bop があれば banmen へのリンクに替え、bop と打つ人、スクリプト、bop mcp の登録を止めない。
+  # 名前が同じだけの別の道具には触れない（この CLI のバイナリは、どの版も BANMEN_TOKEN の文字列を含む）
+  if [ -f "$dir/bop" ] && [ "$(readlink "$dir/bop" || true)" != banmen ] && LC_ALL=C grep -q BANMEN_TOKEN "$dir/bop"; then
+    ln -sf banmen "$dir/bop" || fail "banmen was installed, but ${dir}/bop could not be replaced"
+    printf 'bop is now called banmen. The name bop keeps working as a link to it\n'
+  fi
 
   case ":$PATH:" in
     *":$dir:"*) ;;

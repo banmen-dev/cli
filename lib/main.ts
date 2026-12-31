@@ -1,4 +1,4 @@
-// bop コマンドの本体。終了コードを返す。node の組み込みは import しない（Banmen の Workers のテストから本物の app の fetch を渡して呼ぶため）。
+// banmen コマンドの本体。終了コードを返す。node の組み込みは import しない（Banmen の Workers のテストから本物の app の fetch を渡して呼ぶため）。
 // 操作の定義は持たず、一覧は API から取る
 import { PAGES, closest, pageText, wantsHelp } from './help.ts';
 import { SHORT_COMMANDS, helpText, shortCommand } from './short.ts';
@@ -29,7 +29,7 @@ export type CliDeps = {
   stderr(text: string): void;
   readStdin(): Promise<string>;
   config: ConfigStore;
-  // bop licenses が出す同梱物のライセンスの表記。単体バイナリだけが持ち、無いときは undefined を返す。
+  // banmen licenses が出す同梱物のライセンスの表記。単体バイナリだけが持ち、無いときは undefined を返す。
   // Banmen のサーバーのテストが組む deps には無くてよい
   notice?: () => Promise<string | undefined>;
   // 無ければ一覧を覚えず、呼ぶたびに取る（Banmen のサーバーのテストが組む deps には無くてよい）
@@ -73,7 +73,7 @@ export async function main(argv: string[], deps: CliDeps): Promise<number> {
 const VERSION_COMMANDS = ['version', '--version', '-v', '-V'];
 
 // ops、call、config、update、uninstall、mcp、version、licenses の --help の文。使い方を求めていなければ undefined。
-// トークンと設定を読まず、何も送らない。bop.ts は、update、uninstall、mcp を直に走らせる前にこれを見る
+// トークンと設定を読まず、何も送らない。banmen.ts は、update、uninstall、mcp を直に走らせる前にこれを見る
 export function helpPageOf(argv: readonly string[]): string | undefined {
   const [command = '', ...args] = argv;
   if (!Object.hasOwn(PAGES, command) || !wantsHelp(args, ['json', 'allow-write', 'purge'])) return undefined;
@@ -83,12 +83,12 @@ export function helpPageOf(argv: readonly string[]): string | undefined {
 // 打たれた語は出さない（トークンを渡されることがある）
 function unknownCommand(command: string): string {
   if (command.startsWith('-'))
-    return 'unknown option before the command (put options after it, as in: bop list --mine)';
+    return 'unknown option before the command (put options after it, as in: banmen list --mine)';
   const near = closest(command, [...SHORT_COMMANDS, ...Object.keys(PAGES)]);
-  return `unknown command (${near === undefined ? '' : `did you mean "${near}"? `}run "bop help" to see the commands)`;
+  return `unknown command (${near === undefined ? '' : `did you mean "${near}"? `}run "banmen help" to see the commands)`;
 }
 
-// 失敗の出力（標準エラーの JSON、MCP の isError の text）と終了コード。bop mcp も同じ形を使う
+// 失敗の出力（標準エラーの JSON、MCP の isError の text）と終了コード。banmen mcp も同じ形を使う
 export function reportOf(error: unknown): { text: string; exitCode: number } {
   if (error instanceof ApiCliError) return { text: error.output, exitCode: 1 };
   if (error instanceof CliError) {
@@ -101,7 +101,7 @@ export function reportOf(error: unknown): { text: string; exitCode: number } {
   return { text: JSON.stringify({ error: { code: 'internal_error', message: 'unexpected failure' } }), exitCode: 1 };
 }
 
-// この版の bop が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
+// この版の banmen が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
 const SCOPE_NAMES = ['outside', 'team', 'space'] as const;
 
 export type CatalogOperation = {
@@ -300,7 +300,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     deps.stdout(JSON.stringify(shown, null, 2) + '\n');
     return 0;
   }
-  throw usage('invalid config usage (run "bop config --help")');
+  throw usage('invalid config usage (run "banmen config --help")');
 }
 
 export type Options = { profile?: string; team?: string; space?: string; extra: string[] };
@@ -406,7 +406,7 @@ async function rememberedCatalog(deps: CliDeps, connection: Connection): Promise
   }
 }
 
-// 控えの読み書きの失敗は、呼び出しの結果を変えない（書けない場所でも bop は動く）
+// 控えの読み書きの失敗は、呼び出しの結果を変えない（書けない場所でも banmen は動く）
 async function rememberCatalog(
   deps: CliDeps,
   connection: Connection,
@@ -450,7 +450,7 @@ export async function prepareCall<T>(
 }
 
 // いつもサーバーから取り、控えを書き直す。
-// 配布した bop は、サーバーが後から足した範囲（scope）を知らない。知らない範囲の操作だけを一覧から外し、残りは使えるようにする。
+// 配布した banmen は、サーバーが後から足した範囲（scope）を知らない。知らない範囲の操作だけを一覧から外し、残りは使えるようにする。
 // 外した操作は一覧に無い操作と同じ扱いになる（呼び先のパスを決められないので、outside などに読み替えて送らない）
 export async function catalogFor(deps: CliDeps, connection: Connection): Promise<CatalogOperation[]> {
   const response = await request(deps, connection, '/api/operation-list', {});
@@ -611,7 +611,7 @@ async function personalUserId(deps: CliDeps, connection: Connection): Promise<st
   return id;
 }
 
-// 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。bop call と bop mcp が共通に使う。input は書き換える。
+// 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。banmen call と banmen mcp が共通に使う。input は書き換える。
 // catalogVersion（操作を選んだ控えの版）と応答の版が違えば、控えを消す。次の呼び出しは一覧を取り直す。
 // 送った操作は自動では送り直さない（書き込みを2回しないため）
 export async function callOperation(
@@ -644,8 +644,8 @@ export async function callOperation(
   return await jsonOf(response);
 }
 
-// bop mcp の引数（--profile、--team、--space、--allow-write）から接続先を決める。接続先は bop call と同じ順で補う。
-// --allow-write は値を取らないフラグで、bop mcp だけが受ける（bop call と bop ops は optionsOf に渡るので、付けると使い方の誤りのまま）
+// banmen mcp の引数（--profile、--team、--space、--allow-write）から接続先を決める。接続先は banmen call と同じ順で補う。
+// --allow-write は値を取らないフラグで、banmen mcp だけが受ける（banmen call と banmen ops は optionsOf に渡るので、付けると使い方の誤りのまま）
 export async function connectionFromArgs(
   args: string[],
   deps: CliDeps,

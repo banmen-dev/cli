@@ -1,5 +1,5 @@
-// 名前を改める前の旧名（pnpm sg、SG_* の環境変数）は bop では効かないことを確かめる。
-// bop は新しいコマンドで、旧名で使っている人がいない。旧名の注意も出さない
+// 名前を改める前の旧名（pnpm sg、SG_* の環境変数）は banmen では効かないことを確かめる。
+// banmen は新しいコマンドで、旧名で使っている人がいない。旧名の注意も出さない
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
@@ -142,7 +142,7 @@ describe('旧名の注意', () => {
     assert.equal(result.stderr, '');
   });
 
-  test('bop mcp も SG_URL と SG_TOKEN を使わず、標準出力は空で、誤りの1行だけを出して 2', async () => {
+  test('banmen mcp も SG_URL と SG_TOKEN を使わず、標準出力は空で、誤りの1行だけを出して 2', async () => {
     const w = world(LEGACY_PAIR);
     const [, serverSide] = InMemoryTransport.createLinkedPair();
     const code = await runMcp([], w.deps, serverSide);
@@ -157,18 +157,18 @@ describe('旧名の注意', () => {
 describe('入口の名前', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
 
-  test('コマンドは bop だけで、pnpm sg と pnpm banmen は無い', async () => {
+  test('コマンドは banmen だけで、前の名前の入口（bop、sg）は無い', async () => {
     const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
       bin: Record<string, string>;
       scripts: Record<string, string>;
     };
-    assert.deepEqual(pkg.bin, { bop: './bop.ts' });
-    assert.equal(pkg.scripts.bop, 'node bop.ts');
+    assert.deepEqual(pkg.bin, { banmen: './banmen.ts' });
+    assert.equal(pkg.scripts.banmen, 'node banmen.ts');
     assert.equal(pkg.scripts.sg, undefined);
-    assert.equal(pkg.scripts.banmen, undefined);
-    // bin が直に指すので、実行の権限が無いと bop として起動できない
-    await access(join(root, 'bop.ts'), constants.X_OK);
-    await assert.rejects(access(join(root, 'banmen.ts')));
+    assert.equal(pkg.scripts.bop, undefined);
+    // bin が直に指すので、実行の権限が無いと banmen として起動できない
+    await access(join(root, 'banmen.ts'), constants.X_OK);
+    await assert.rejects(access(join(root, 'bop.ts')));
     await assert.rejects(access(join(root, 'sg.ts')));
   });
 });

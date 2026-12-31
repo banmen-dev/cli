@@ -1,4 +1,4 @@
-// bop の入口（bop.ts）の mcp を、子プロセスで確かめる。標準入出力の MCP、標準入力が閉じたときの終了、起動の誤りの終了コード 2
+// banmen の入口（banmen.ts）の mcp を、子プロセスで確かめる。標準入出力の MCP、標準入力が閉じたときの終了、起動の誤りの終了コード 2
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -7,13 +7,13 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { bopCommand } from './test-entry.ts';
+import { cliCommand } from './test-entry.ts';
 
 const TOKEN = `bnp_${'M'.repeat(43)}`;
 
 function run(args: string[], env: Record<string, string>, input: string[]) {
-  const home = mkdtempSync(join(tmpdir(), 'bop-mcp-home-'));
-  const command = bopCommand(args);
+  const home = mkdtempSync(join(tmpdir(), 'banmen-mcp-home-'));
+  const command = cliCommand(args);
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(command.file, command.args, {
       env: { PATH: process.env.PATH, HOME: home, ...env } as NodeJS.ProcessEnv,
@@ -36,7 +36,7 @@ function run(args: string[], env: Record<string, string>, input: string[]) {
   });
 }
 
-describe('bop mcp（子プロセス）', () => {
+describe('banmen mcp（子プロセス）', () => {
   test('標準入力で initialize と tools/list を受け、標準出力にはプロトコルだけを出し、標準入力が閉じたら 0 で終わる', async () => {
     const server = createServer((request, response) => {
       assert.equal(request.headers.authorization, `Bearer ${TOKEN}`);
@@ -88,9 +88,9 @@ describe('bop mcp（子プロセス）', () => {
   });
 
   test('クライアントが先に消えて標準出力が EPIPE になっても、スタックトレースを出さず静かに終わる', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'bop-mcp-home-'));
+    const home = mkdtempSync(join(tmpdir(), 'banmen-mcp-home-'));
     try {
-      const command = bopCommand(['mcp']);
+      const command = cliCommand(['mcp']);
       const child = spawn(command.file, command.args, {
         env: {
           PATH: process.env.PATH,

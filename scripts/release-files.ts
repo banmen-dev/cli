@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 
 // Release の資産名と、bun build --compile の対象。x64 は AVX2 の無い CPU でも動く baseline にする
 export const TARGETS = [
-  { asset: 'bop-darwin-arm64', target: 'bun-darwin-arm64' },
-  { asset: 'bop-darwin-x64', target: 'bun-darwin-x64-baseline' },
-  { asset: 'bop-linux-x64', target: 'bun-linux-x64-baseline' },
-  { asset: 'bop-linux-arm64', target: 'bun-linux-arm64' },
+  { asset: 'banmen-darwin-arm64', target: 'bun-darwin-arm64' },
+  { asset: 'banmen-darwin-x64', target: 'bun-darwin-x64-baseline' },
+  { asset: 'banmen-linux-x64', target: 'bun-linux-x64-baseline' },
+  { asset: 'banmen-linux-arm64', target: 'bun-linux-arm64' },
 ] as const;
 
 // 実行した場所の dotenv 形式のファイルと bunfig.toml を読まない。読まれると BANMEN_URL と BANMEN_TOKEN が差し替わる。
@@ -37,29 +37,29 @@ function embedded(text: string): string {
   return text.trim().replace(/^(#{1,4}) /gm, '$1## ');
 }
 
-// Bun が静的に結合する LGPL-2 の JavaScriptCore（と WebKit）を、利用者が差し替えて bop を作り直せるようにする案内。
+// Bun が静的に結合する LGPL-2 の JavaScriptCore（と WebKit）を、利用者が差し替えて banmen を作り直せるようにする案内。
 // WebKit は版を書かず Bun のソースの指定を指す（Bun を上げても古くならない）
-function relinkGuide(bopVersion: string, bunVersion: string): string {
+function relinkGuide(cliVersion: string, bunVersion: string): string {
   return [
     '## JavaScriptCore と WebKit を差し替えて作り直す',
-    'Bun は LGPL-2 の JavaScriptCore（と WebKit）を静的に結合している。bop の単体バイナリは、差し替えた Bun で、bop のソースから作り直せる。',
+    'Bun は LGPL-2 の JavaScriptCore（と WebKit）を静的に結合している。banmen の単体バイナリは、差し替えた Bun で、banmen のソースから作り直せる。',
     [
-      `- bop のソース: https://github.com/banmen-dev/cli/tree/v${bopVersion}`,
+      `- banmen のソース: https://github.com/banmen-dev/cli/tree/v${cliVersion}`,
       `- Bun のソース: https://github.com/oven-sh/bun/tree/bun-v${bunVersion}`,
       '- WebKit（JavaScriptCore）のソース: https://github.com/oven-sh/WebKit。使うコミットは、Bun のソースの `cmake/tools/SetupWebKit.cmake` の `WEBKIT_VERSION`。WebKit を変えたときは、この指定も差し替える',
       '- Bun のビルドの手順: Bun のソースの `CONTRIBUTING.md` の「Release build」と「Building WebKit locally」。WebKit を手元のソースに差し替えたリリースビルドは `bun run build:release:local`',
     ].join('\n'),
     [
       `1. 上のソースで、debug ではなくリリースビルドの Bun を作り（debug ビルドの \`bun --version\` は \`_debug\` が付き、手順 2 の版の検査を通らない）、\`bun --version\` が \`.bun-version\`（${bunVersion}）と同じ版を返す \`bun\` を PATH の先頭に置く`,
-      `2. bop のソースの根で \`pnpm install --frozen-lockfile\` と \`node scripts/set-version.ts ${bopVersion}\` を走らせてから、\`node scripts/build.ts --host\` を走らせる。\`dist/bop\` に、PATH の \`bun\` を含む単体バイナリができる`,
+      `2. banmen のソースの根で \`pnpm install --frozen-lockfile\` と \`node scripts/set-version.ts ${cliVersion}\` を走らせてから、\`node scripts/build.ts --host\` を走らせる。\`dist/banmen\` に、PATH の \`bun\` を含む単体バイナリができる`,
     ].join('\n'),
-    `\`scripts/build.ts\` は \`bun build bop.ts ${COMPILE_FLAGS.join(' ')} --outfile=dist/bop\` を走らせる（\`--target\` を付けないので、実行した \`bun\` がそのままバイナリに入る）。この \`bun build\` だけを直に打たない。表記の埋め込みはこのスクリプトが先に済ませるので、直に打つと \`bop licenses\` が使えないバイナリができる。`,
+    `\`scripts/build.ts\` は \`bun build banmen.ts ${COMPILE_FLAGS.join(' ')} --outfile=dist/banmen\` を走らせる（\`--target\` を付けないので、実行した \`bun\` がそのままバイナリに入る）。この \`bun build\` だけを直に打たない。表記の埋め込みはこのスクリプトが先に済ませるので、直に打つと \`banmen licenses\` が使えないバイナリができる。`,
   ].join('\n\n');
 }
 
 export function thirdPartyNotice(input: {
-  bopLicense: string;
-  bopVersion: string;
+  cliLicense: string;
+  cliVersion: string;
   bunVersion: string;
   bunLicense: string;
   packages: readonly BundledPackage[];
@@ -67,11 +67,11 @@ export function thirdPartyNotice(input: {
   // localeCompare は実行環境の言語で順が変わるので、符号の順で並べる
   const packages = [...input.packages].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const sections = [
-    '# bop に同梱したソフトウェアのライセンス',
-    'bop の単体バイナリは、Bun の実行環境と、このファイルに載せた npm のパッケージを1つのファイルに含む。このファイルは `bop licenses` でも読める。',
-    relinkGuide(input.bopVersion, input.bunVersion),
-    '## bop',
-    embedded(input.bopLicense),
+    '# banmen に同梱したソフトウェアのライセンス',
+    'banmen の単体バイナリは、Bun の実行環境と、このファイルに載せた npm のパッケージを1つのファイルに含む。このファイルは `banmen licenses` でも読める。',
+    relinkGuide(input.cliVersion, input.bunVersion),
+    '## banmen',
+    embedded(input.cliLicense),
     `## Bun ${input.bunVersion}`,
     `出典: https://github.com/oven-sh/bun/blob/bun-v${input.bunVersion}/LICENSE.md`,
     embedded(input.bunLicense),

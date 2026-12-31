@@ -1,4 +1,4 @@
-// コマンドごとの使い方の文（bop <コマンド> --help と bop help <コマンド>）と、打ち間違いの案内。
+// コマンドごとの使い方の文（banmen <コマンド> --help と banmen help <コマンド>）と、打ち間違いの案内。
 // 短いコマンドの使い方は short.ts が持ち、ここには、ほかのコマンドの使い方と組み方を置く。
 // 何も import しない（main.ts から Banmen の Workers のテストに入るため）
 
@@ -40,33 +40,33 @@ export function pageText({ summary, usage, options = [], notes = [] }: HelpPage)
 
 const SPACE_ID_OPTION: HelpEntry = ['--space <id>', 'Use this space instead of the default'];
 
-// main.ts の main と、bop.ts が直に走らせる update、uninstall、mcp の使い方
+// main.ts の main と、banmen.ts が直に走らせる update、uninstall、mcp の使い方
 export const PAGES: Readonly<Record<string, HelpPage>> = {
   ops: {
     summary: 'Show the operations of the server and their schemas in JSON',
-    usage: ['bop ops [<operation>]'],
+    usage: ['banmen ops [<operation>]'],
     options: [PROFILE_OPTION],
   },
   call: {
     summary: 'Call any operation of the server. The output is always JSON',
-    usage: ['bop call <operation> [<json>] [--<field> <value>]...'],
+    usage: ['banmen call <operation> [<json>] [--<field> <value>]...'],
     options: [
-      ['--<field> <value>', 'Set one field of the input (see: bop ops <operation>)'],
+      ['--<field> <value>', 'Set one field of the input (see: banmen ops <operation>)'],
       TEAM_OPTION,
       SPACE_ID_OPTION,
       PROFILE_OPTION,
     ],
-    notes: ['Examples:\n  bop call me\n  bop call subtask-detail --subtask_id <id>'],
+    notes: ['Examples:\n  banmen call me\n  banmen call subtask-detail --subtask_id <id>'],
   },
   config: {
     summary: 'Show and change the config file',
     usage: [
-      'bop config show',
-      'bop config get <key>',
-      'bop config set <key> <value>',
-      'bop config set token < <file>',
-      'bop config unset <key>',
-      'bop config use <profile>',
+      'banmen config show',
+      'banmen config get <key>',
+      'banmen config set <key> <value>',
+      'banmen config set token < <file>',
+      'banmen config unset <key>',
+      'banmen config use <profile>',
     ],
     options: [['--profile <name>', 'Get, set, or unset in this profile']],
     notes: [
@@ -80,13 +80,13 @@ export const PAGES: Readonly<Record<string, HelpPage>> = {
     ],
   },
   update: {
-    summary: 'Install the newest version of bop',
-    usage: ['bop update'],
+    summary: 'Install the newest version of banmen',
+    usage: ['banmen update'],
     options: [['--json', 'Print the result as JSON']],
   },
   uninstall: {
-    summary: 'Delete bop and its cache. The config file is kept',
-    usage: ['bop uninstall [--purge]'],
+    summary: 'Delete banmen and its cache. The config file is kept',
+    usage: ['banmen uninstall [--purge]'],
     options: [
       ['--purge', 'Also delete the config file, which can hold your API token'],
       ['--json', 'Print the result as JSON'],
@@ -94,12 +94,12 @@ export const PAGES: Readonly<Record<string, HelpPage>> = {
   },
   mcp: {
     summary: 'Run the MCP server for AI tools on standard input and output',
-    usage: ['bop mcp'],
+    usage: ['banmen mcp'],
     options: [['--allow-write', 'Also offer the tools that write'], TEAM_OPTION, SPACE_ID_OPTION, PROFILE_OPTION],
-    notes: ['Example:\n  claude mcp add banmen -- bop mcp'],
+    notes: ['Example:\n  claude mcp add banmen -- banmen mcp'],
   },
-  version: { summary: 'Show the version of bop', usage: ['bop version', 'bop --version'] },
-  licenses: { summary: 'Show the licenses of the bundled software', usage: ['bop licenses'] },
+  version: { summary: 'Show the version of banmen', usage: ['banmen version', 'banmen --version'] },
+  licenses: { summary: 'Show the licenses of the bundled software', usage: ['banmen licenses'] },
 };
 
 // 使い方を求めているか。-- の後と、値を取るオプションの直後の -h（--title -h など）は語として扱う。

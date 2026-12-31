@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path: string) => readFileSync(`${root}${path}`, 'utf8');
 
 const SOURCES = [
-  'bop.ts',
+  'banmen.ts',
   ...readdirSync(`${root}lib`)
     .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
     .map((name) => `lib/${name}`),

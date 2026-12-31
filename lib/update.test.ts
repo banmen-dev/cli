@@ -1,7 +1,7 @@
-// bop update の流れと、お知らせを出す条件。GitHub と install.sh は偽物で答える
+// banmen update の流れと、お知らせを出す条件。GitHub と install.sh は偽物で答える
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { isNewer, runUpdate, withUpdateNotice, type UpdateDeps } from './update.ts';
+import { isNewer, oldNameNotice, runUpdate, withUpdateNotice, type UpdateDeps } from './update.ts';
 import { VERSION } from './version.ts';
 
 const RELEASES = 'https://github.com/banmen-dev/cli/releases';
@@ -53,7 +53,7 @@ function world(
       options.installed === null
         ? undefined
         : (options.installed ?? {
-            path: '/opt/lantern/bop',
+            path: '/opt/lantern/banmen',
             install: async (script, version) => {
               installs.push({ script, version });
               return { ok: true, version: version ?? 'mirror' };
@@ -89,7 +89,7 @@ describe('版の比べ方', () => {
   }
 });
 
-describe('bop update', () => {
+describe('banmen update', () => {
   test('最新の版の install.sh をその版を指して走らせる。--json は結果を JSON で出す', async () => {
     const w = world();
     assert.equal(await runUpdate(['--json'], w.deps), 0);
@@ -101,14 +101,14 @@ describe('bop update', () => {
       ],
     );
     // 使っている版とトークンは送らない
-    for (const { headers } of w.sent) assert.deepEqual(headers, { 'user-agent': 'bop' });
+    for (const { headers } of w.sent) assert.deepEqual(headers, { 'user-agent': 'banmen' });
     assert.deepEqual(w.installs, [{ script: '# install.sh\n', version: NEWER }]);
     assert.equal(w.output().stderr, '');
     assert.deepEqual(JSON.parse(w.output().stdout), {
       version: NEWER,
       previous_version: VERSION,
       updated: true,
-      path: '/opt/lantern/bop',
+      path: '/opt/lantern/banmen',
     });
   });
 
@@ -125,7 +125,7 @@ describe('bop update', () => {
           version: VERSION,
           previous_version: VERSION,
           updated: false,
-          path: '/opt/lantern/bop',
+          path: '/opt/lantern/banmen',
         });
       },
     );
@@ -134,22 +134,22 @@ describe('bop update', () => {
   test('--json が無ければ、読む文を1行出す', async () => {
     const updated = world();
     assert.equal(await runUpdate([], updated.deps), 0);
-    assert.equal(updated.output().stdout, `Updated bop ${VERSION} -> ${NEWER} (/opt/lantern/bop)\n`);
+    assert.equal(updated.output().stdout, `Updated banmen ${VERSION} -> ${NEWER} (/opt/lantern/banmen)\n`);
   });
 
   test('もう最新のときも、読む文を1行出す', { skip }, async () => {
     const latest = world({ latest: () => latestIs(VERSION) });
     assert.equal(await runUpdate([], latest.deps), 0);
-    assert.equal(latest.output().stdout, `bop ${VERSION} is already the latest version\n`);
+    assert.equal(latest.output().stdout, `banmen ${VERSION} is already the latest version\n`);
   });
 
   test('端末では、落とす前に標準エラーへ1行出す', async () => {
     const w = world({ interactive: true });
     assert.equal(await runUpdate([], w.deps), 0);
-    assert.equal(w.output().stderr, `Updating bop ${VERSION} -> ${NEWER} ...\n`);
+    assert.equal(w.output().stderr, `Updating banmen ${VERSION} -> ${NEWER} ...\n`);
   });
 
-  test('install.sh で置いた bop でなければ、何も送らずに使い方の誤り', async () => {
+  test('install.sh で置いた banmen でなければ、何も送らずに使い方の誤り', async () => {
     const w = world({ installed: null });
     assert.equal(await runUpdate([], w.deps), 2);
     assert.equal(errorOf(w.output().stderr).code, 'usage');
@@ -189,25 +189,25 @@ describe('bop update', () => {
   });
 
   test('install.sh の失敗は、理由を添えて update_failed で 1', async () => {
-    const w = world({ installed: { path: '/opt/bop', install: async () => ({ ok: false, reason: 'no space' }) } });
+    const w = world({ installed: { path: '/opt/banmen', install: async () => ({ ok: false, reason: 'no space' }) } });
     assert.equal(await runUpdate([], w.deps), 1);
     assert.deepEqual(errorOf(w.output().stderr), { code: 'update_failed', message: 'no space' });
     assert.equal(w.output().stdout, '');
   });
 
-  test('BOP_DOWNLOAD_URL があれば版を比べず、そこの install.sh を走らせ、公式でないことを出す', async () => {
-    const w = world({ env: { BOP_DOWNLOAD_URL: 'https://mirror.example/bop' } });
+  test('BANMEN_DOWNLOAD_URL があれば版を比べず、そこの install.sh を走らせ、公式でないことを出す', async () => {
+    const w = world({ env: { BANMEN_DOWNLOAD_URL: 'https://mirror.example/banmen' } });
     assert.equal(await runUpdate([], w.deps), 0);
     assert.deepEqual(
       w.sent.map(({ url }) => url),
-      ['https://mirror.example/bop/install.sh'],
+      ['https://mirror.example/banmen/install.sh'],
     );
     assert.deepEqual(w.installs, [{ script: '# install.sh\n', version: undefined }]);
     assert.match(w.output().stderr, /not from the official Release/);
   });
 
-  test('http では受け取らない（BOP_DOWNLOAD_URL も、転送先も）', async () => {
-    const plain = world({ env: { BOP_DOWNLOAD_URL: 'http://mirror.example/bop' } });
+  test('http では受け取らない（BANMEN_DOWNLOAD_URL も、転送先も）', async () => {
+    const plain = world({ env: { BANMEN_DOWNLOAD_URL: 'http://mirror.example/banmen' } });
     assert.equal(await runUpdate([], plain.deps), 2);
     assert.deepEqual(plain.sent, []);
 
@@ -220,13 +220,13 @@ describe('bop update', () => {
 });
 
 describe('新しい版のお知らせ', () => {
-  const NOTICE = `\nA new version of bop is available: ${VERSION} -> ${NEWER}. Run "bop update" to install it.\n`;
+  const NOTICE = `\nA new version of banmen is available: ${VERSION} -> ${NEWER}. Run "banmen update" to install it.\n`;
 
   for (const [command, code] of [
     ['ops', 0],
     ['call', 1],
   ] as const) {
-    test(`端末で bop ${command} を打つと、コマンドの出力の後に標準エラーへ出す。終了コードは ${code} のまま`, async () => {
+    test(`端末で banmen ${command} を打つと、コマンドの出力の後に標準エラーへ出す。終了コードは ${code} のまま`, async () => {
       const w = world({ interactive: true });
       const result = await withUpdateNotice(command, w.deps, async () => {
         w.deps.stdout('{}\n');
@@ -245,10 +245,11 @@ describe('新しい版のお知らせ', () => {
   const quiet: [string, Parameters<typeof world>[0], string | undefined][] = [
     ['端末でない（パイプ、スクリプト、AI の道具）', { interactive: false }, 'ops'],
     ['CI', { interactive: true, env: { CI: 'true' } }, 'ops'],
-    ['BOP_NO_UPDATE_CHECK=1', { interactive: true, env: { BOP_NO_UPDATE_CHECK: '1' } }, 'ops'],
-    ['install.sh で置いた bop でない', { interactive: true, installed: null }, 'ops'],
+    ['BANMEN_NO_UPDATE_CHECK=1', { interactive: true, env: { BANMEN_NO_UPDATE_CHECK: '1' } }, 'ops'],
+    ['前の名前の BOP_NO_UPDATE_CHECK=1', { interactive: true, env: { BOP_NO_UPDATE_CHECK: '1' } }, 'ops'],
+    ['install.sh で置いた banmen でない', { interactive: true, installed: null }, 'ops'],
     ...['--version', '-v', 'licenses', 'config', 'mcp', 'nosuch', undefined].map((command): (typeof quiet)[number] => [
-      `bop ${command ?? ''}`,
+      `banmen ${command ?? ''}`,
       { interactive: true },
       command,
     ]),
@@ -264,8 +265,8 @@ describe('新しい版のお知らせ', () => {
   }
 
   for (const value of ['', '0', 'false']) {
-    test(`BOP_NO_UPDATE_CHECK=${JSON.stringify(value)} は付いていないのと同じ`, async () => {
-      const w = world({ interactive: true, env: { BOP_NO_UPDATE_CHECK: value } });
+    test(`BANMEN_NO_UPDATE_CHECK=${JSON.stringify(value)} は付いていないのと同じ`, async () => {
+      const w = world({ interactive: true, env: { BANMEN_NO_UPDATE_CHECK: value } });
       await withUpdateNotice('ops', w.deps, async () => 0);
       assert.equal(w.output().stderr, NOTICE);
     });
@@ -304,5 +305,21 @@ describe('新しい版のお知らせ', () => {
     }
     assert.ok(Date.now() - startedAt < 10_000);
     assert.equal(w.output().stderr, '');
+  });
+});
+
+describe('前の名前の bop で呼ばれたときの知らせ', () => {
+  const terminal = { interactive: true, env: {} };
+
+  test('人が端末で bop と打ったときだけ、今の名前を知らせる', () => {
+    for (const command of ['today', 'update', 'nosuch', undefined])
+      assert.match(oldNameNotice('bop', command, terminal)!, /^\nbop is now called banmen\. .*\n$/);
+  });
+
+  test('banmen と打ったとき、端末でないとき、CI、bop mcp、bop uninstall では出さない', () => {
+    assert.equal(oldNameNotice('banmen', 'today', terminal), undefined);
+    assert.equal(oldNameNotice('bop', 'today', { ...terminal, interactive: false }), undefined);
+    assert.equal(oldNameNotice('bop', 'today', { ...terminal, env: { CI: 'true' } }), undefined);
+    for (const command of ['mcp', 'uninstall']) assert.equal(oldNameNotice('bop', command, terminal), undefined);
   });
 });

@@ -68,7 +68,7 @@ function world(store: CatalogStore | undefined) {
 
 const GET = '/api/lantern-get';
 
-describe('bop call', () => {
+describe('banmen call', () => {
   test('2回目は一覧を取らず、控えの Schema で引数の型を決める', async () => {
     const { run } = world(memoryStore().store);
     assert.deepEqual((await run('call', 'lantern-get')).paths, [LIST, GET]);
@@ -191,7 +191,7 @@ describe('bop call', () => {
     assert.equal(files.size, 1);
   });
 
-  test('bop の知らない範囲の操作は、控えから読んでも使えない', async () => {
+  test('banmen の知らない範囲の操作は、控えから読んでも使えない', async () => {
     const { run, server } = world(memoryStore().store);
     server.operations.push(operation('lantern-far', {}, { scope: 'galaxy' }));
     await run('call', 'lantern-get');
@@ -199,7 +199,7 @@ describe('bop call', () => {
   });
 });
 
-test('bop ops は控えがあってもサーバーから取り、控えを書き直す', async () => {
+test('banmen ops は控えがあってもサーバーから取り、控えを書き直す', async () => {
   const { run, server } = world(memoryStore().store);
   await run('call', 'lantern-get');
   server.operations.push(operation('lantern-new'));
@@ -209,7 +209,7 @@ test('bop ops は控えがあってもサーバーから取り、控えを書き
   assert.deepEqual((await run('call', 'lantern-new')).paths, ['/api/lantern-new']);
 });
 
-describe('bop mcp', () => {
+describe('banmen mcp', () => {
   const connection: Connection = { url: URL_MAIN, token: TOKEN };
 
   test('道具の呼び出しは tools/list の控えを使い、tools/list はいつも取る', async () => {

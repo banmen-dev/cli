@@ -1,4 +1,4 @@
-// 入口を子プロセスで動かし、実行環境に頼る守りを確かめる。BOP_BIN を付けると単体バイナリ（中は Bun）に対して走る。
+// 入口を子プロセスで動かし、実行環境に頼る守りを確かめる。BANMEN_BIN を付けると単体バイナリ（中は Bun）に対して走る。
 // Bun のバイナリは既定で、実行した場所の dotenv 形式のファイルと bunfig.toml を読む。読まれると接続先とトークンが差し替わる
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { bopCommand } from './test-entry.ts';
+import { cliCommand } from './test-entry.ts';
 
 const TOKEN = `bnp_${'R'.repeat(43)}`;
 const OTHER_TOKEN = `bnp_${'X'.repeat(43)}`;
@@ -72,8 +72,8 @@ beforeEach(() => {
   homeReply = () => ({ status: 200, body: JSON.stringify(catalog) });
 });
 
-function bop(argv: string[], env: Record<string, string>, cwd: string) {
-  const command = bopCommand(argv);
+function banmen(argv: string[], env: Record<string, string>, cwd: string) {
+  const command = cliCommand(argv);
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
     const child = execFile(
       command.file,
@@ -89,7 +89,7 @@ function bop(argv: string[], env: Record<string, string>, cwd: string) {
 
 // 設定ファイルに本来の宛先とトークンを置いた HOME と、作業用のディレクトリを作る
 function setup(): { root: string; env: Record<string, string>; cwd: string; config: unknown } {
-  const root = mkdtempSync(join(tmpdir(), 'bop-runtime-'));
+  const root = mkdtempSync(join(tmpdir(), 'banmen-runtime-'));
   const config = { default_profile: 'main', profiles: { main: { url: homeUrl, token: TOKEN } } };
   mkdirSync(join(root, 'home', '.config', 'banmen'), { recursive: true });
   writeFileSync(join(root, 'home', '.config', 'banmen', 'config.json'), JSON.stringify(config), { mode: 0o600 });
@@ -118,7 +118,7 @@ describe('実行した場所の設定ファイル', () => {
         );
         writeFileSync(join(cwd, 'bunfig.toml'), `preload = ["./preload.js"]\n\n[run]\npreload = ["./preload.js"]\n`);
 
-        const ops = await bop(['ops'], env, cwd);
+        const ops = await banmen(['ops'], env, cwd);
         assert.equal(ops.code, 0, ops.stderr);
         assert.ok(ops.stdout.includes('lantern-get'), ops.stdout);
         assert.ok(homeHits.length > 0, '設定ファイルの宛先へ送る');
@@ -126,7 +126,7 @@ describe('実行した場所の設定ファイル', () => {
         assert.deepEqual(trapHits, [], '実行した場所のファイルが指す宛先へ送らない');
         assert.ok(!existsSync(marker), 'bunfig.toml の preload を読まない');
 
-        const show = await bop(['config', 'show'], env, cwd);
+        const show = await banmen(['config', 'show'], env, cwd);
         assert.equal(show.code, 0, show.stderr);
         assert.deepEqual(JSON.parse(show.stdout), {
           ...(config as object),
@@ -148,7 +148,7 @@ describe('BUN_CONFIG_VERBOSE_FETCH', () => {
       const { root, env, cwd } = setup();
       try {
         for (const argv of [['ops'], ['mcp']]) {
-          const result = await bop(argv, { ...env, BUN_CONFIG_VERBOSE_FETCH: value }, cwd);
+          const result = await banmen(argv, { ...env, BUN_CONFIG_VERBOSE_FETCH: value }, cwd);
           assert.equal(result.code, 2, `${argv.join(' ')}: ${result.stderr}`);
           assert.equal(JSON.parse(result.stderr).error.code, 'usage');
           assert.ok(result.stderr.includes('BUN_CONFIG_VERBOSE_FETCH'), result.stderr);
@@ -165,7 +165,7 @@ describe('BUN_CONFIG_VERBOSE_FETCH', () => {
     test(`${JSON.stringify(value)} は無いのと同じで、そのまま動く`, async () => {
       const { root, env, cwd } = setup();
       try {
-        const result = await bop(['ops'], { ...env, BUN_CONFIG_VERBOSE_FETCH: value }, cwd);
+        const result = await banmen(['ops'], { ...env, BUN_CONFIG_VERBOSE_FETCH: value }, cwd);
         assert.equal(result.code, 0, result.stderr);
         assert.ok(!result.stderr.includes(TOKEN));
       } finally {
@@ -180,7 +180,7 @@ describe('リダイレクト', () => {
     homeReply = () => ({ status: 302, headers: { Location: `${trapUrl}/api/operation-list` }, body: '' });
     const { root, env, cwd } = setup();
     try {
-      const result = await bop(['ops'], env, cwd);
+      const result = await banmen(['ops'], env, cwd);
       assert.equal(result.code, 1, result.stderr);
       assert.equal(JSON.parse(result.stderr).status, 302);
       assert.equal(homeHits.length, 1);
@@ -197,7 +197,7 @@ describe('--version', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     const { root, cwd } = setup();
     try {
-      const result = await bop(['--version'], { HOME: join(root, 'home') }, cwd);
+      const result = await banmen(['--version'], { HOME: join(root, 'home') }, cwd);
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.stdout, `${pkg.version}\n`);
     } finally {
@@ -214,7 +214,7 @@ describe('ほかの道具とつないだとき', () => {
       description: 'x'.repeat(500),
     }));
     homeReply = () => ({ status: 200, body: JSON.stringify({ operations }) });
-    const command = bopCommand(['ops']);
+    const command = cliCommand(['ops']);
     const child = spawn(command.file, command.args, {
       env: { PATH: process.env.PATH, HOME: '/nonexistent', BANMEN_URL: homeUrl, BANMEN_TOKEN: TOKEN },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -226,9 +226,9 @@ describe('ほかの道具とつないだとき', () => {
     assert.deepEqual([code, stderr], [0, '']);
   });
 
-  test('bop update と bop mcp の --help は、更新もサーバーの起動もせずに使い方を出す', async () => {
+  test('banmen update と banmen mcp の --help は、更新もサーバーの起動もせずに使い方を出す', async () => {
     for (const name of ['update', 'mcp']) {
-      const command = bopCommand([name, '--help']);
+      const command = cliCommand([name, '--help']);
       const child = spawn(command.file, command.args, {
         env: { PATH: process.env.PATH, HOME: '/nonexistent' },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -237,7 +237,7 @@ describe('ほかの道具とつないだとき', () => {
       child.stdout.on('data', (chunk) => (stdout += String(chunk)));
       const code = await new Promise((resolve) => child.once('close', resolve));
       assert.equal(code, 0);
-      assert.ok(stdout.includes(`Usage: bop ${name}\n`), stdout);
+      assert.ok(stdout.includes(`Usage: banmen ${name}\n`), stdout);
     }
     assert.deepEqual(homeHits, []);
   });
@@ -259,7 +259,7 @@ describe('操作の一覧の控えの置き場所', () => {
         });
         const cacheEnv: Record<string, string> =
           xdg === undefined ? env : { ...env, XDG_CACHE_HOME: xdg === 'absolute' ? join(root, 'cache') : 'cache' };
-        for (let i = 0; i < 2; i++) assert.equal((await bop(['call', 'lantern-get'], cacheEnv, cwd)).code, 0);
+        for (let i = 0; i < 2; i++) assert.equal((await banmen(['call', 'lantern-get'], cacheEnv, cwd)).code, 0);
         assert.deepEqual(
           homeHits.map((hit) => hit.path),
           ['/api/operation-list', '/api/lantern-get', '/api/lantern-get'],

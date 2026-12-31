@@ -1,7 +1,7 @@
 {
   "name": "@banmen-dev/cli",
   "version": "0.0.0-dev",
-  "description": "Banmen を操作するコマンドラインのクライアント bop",
+  "description": "Banmen を操作するコマンドラインのクライアント banmen",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "node": ">=26"
   },
   "bin": {
-    "bop": "./bop.ts"
+    "banmen": "./banmen.ts"
   },
   "exports": {
     "./lib/main.ts": "./lib/main.ts",
@@ -18,7 +18,7 @@
     "./lib/mcp-tools.ts": "./lib/mcp-tools.ts"
   },
   "scripts": {
-    "bop": "node bop.ts",
+    "banmen": "node banmen.ts",
     "test": "node --test lib/*.test.ts scripts/*.test.ts",
     "build": "node scripts/build.ts",
     "check": "tsc -p tsconfig.json",

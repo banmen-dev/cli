@@ -1,5 +1,5 @@
-// bop licenses（同梱物のライセンスの表記を標準出力に出す）。単体は偽の deps で、子プロセスは bop の入口で確かめる。
-// BOP_BIN を付けると、子プロセスは単体バイナリを起動し、Release に置く THIRD_PARTY_LICENSES.md と同じ中身を出すことを確かめる
+// banmen licenses（同梱物のライセンスの表記を標準出力に出す）。単体は偽の deps で、子プロセスは banmen の入口で確かめる。
+// BANMEN_BIN を付けると、子プロセスは単体バイナリを起動し、Release に置く THIRD_PARTY_LICENSES.md と同じ中身を出すことを確かめる
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import { main, type CliDeps } from './main.ts';
-import { bopCommand } from './test-entry.ts';
+import { cliCommand } from './test-entry.ts';
 
-const NOTICE = '# bop licenses の見本\n\nJavaScriptCore（LGPL-2）\n';
+const NOTICE = '# banmen licenses の見本\n\nJavaScriptCore（LGPL-2）\n';
 const NO_NOTICE_MESSAGE =
   'this build has no embedded license notice; build the standalone binary with node scripts/build.ts';
 
@@ -33,7 +33,7 @@ async function run(argv: string[], notice: CliDeps['notice']) {
   return { code, stdout: out.join(''), stderr: err.join('') };
 }
 
-describe('bop licenses（main）', () => {
+describe('banmen licenses（main）', () => {
   test('表記をそのまま標準出力に出し、終了コード 0。設定も通信も使わない', async () => {
     const result = await run(['licenses'], async () => NOTICE);
     assert.deepEqual(result, { code: 0, stdout: NOTICE, stderr: '' });
@@ -60,12 +60,12 @@ describe('bop licenses（main）', () => {
   test('コマンドの一覧に licenses を出す', async () => {
     const result = await run(['help'], async () => NOTICE);
     assert.equal(result.code, 0);
-    assert.match(result.stdout, /^ {2}bop licenses /m);
+    assert.match(result.stdout, /^ {2}banmen licenses /m);
   });
 });
 
-function bop(argv: string[], cwd?: string) {
-  const command = bopCommand(argv);
+function banmen(argv: string[], cwd?: string) {
+  const command = cliCommand(argv);
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolveRun) => {
     const child = execFile(
       command.file,
@@ -79,14 +79,14 @@ function bop(argv: string[], cwd?: string) {
   });
 }
 
-const binary = process.env.BOP_BIN ? resolve(process.env.BOP_BIN) : undefined;
+const binary = process.env.BANMEN_BIN ? resolve(process.env.BANMEN_BIN) : undefined;
 
-describe('bop licenses（入口）', () => {
+describe('banmen licenses（入口）', () => {
   if (binary) {
     test('単体バイナリは、Release の THIRD_PARTY_LICENSES.md と同じ中身を出す', async () => {
       const released = join(dirname(binary), 'THIRD_PARTY_LICENSES.md');
       assert.ok(existsSync(released), `${released} が無い（pnpm build の dist/ を指す）`);
-      const result = await bop(['licenses']);
+      const result = await banmen(['licenses']);
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.stdout, readFileSync(released, 'utf8'));
       assert.equal(result.stderr, '');
@@ -96,10 +96,10 @@ describe('bop licenses（入口）', () => {
     });
 
     test('実行した場所に偽の notice.generated.md を置いても、バイナリに埋め込んだ表記を出す', async () => {
-      const cwd = mkdtempSync(join(tmpdir(), 'bop-licenses-'));
+      const cwd = mkdtempSync(join(tmpdir(), 'banmen-licenses-'));
       try {
         writeFileSync(join(cwd, 'notice.generated.md'), 'forged notice\n');
-        const result = await bop(['licenses'], cwd);
+        const result = await banmen(['licenses'], cwd);
         assert.equal(result.code, 0, result.stderr);
         assert.equal(result.stdout, readFileSync(join(dirname(binary), 'THIRD_PARTY_LICENSES.md'), 'utf8'));
       } finally {
@@ -108,7 +108,7 @@ describe('bop licenses（入口）', () => {
     });
   } else {
     test('Node でソースから動かすと、使い方の誤り（2）で、埋め込みが無いと伝える', async () => {
-      const result = await bop(['licenses']);
+      const result = await banmen(['licenses']);
       assert.equal(result.code, 2);
       assert.equal(result.stdout, '');
       assert.match(result.stderr, /no embedded license notice/);

@@ -1,4 +1,4 @@
-// bop の本体（main）を、偽の fetch と操作の一覧の見本で確かめる。コマンド、優先順位、型の変換、出力、終了コードの決まりは README の「設定」と「使い方」
+// banmen の本体（main）を、偽の fetch と操作の一覧の見本で確かめる。コマンド、優先順位、型の変換、出力、終了コードの決まりは README の「設定」と「使い方」
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { DEFAULT_URL, main, type CliDeps, type Config, type ConfigStore } from './main.ts';
@@ -129,7 +129,7 @@ type RunOptions = {
 };
 
 // どの呼び出しでも、標準出力と標準エラーにトークンの生の値が出ないことを確かめる
-async function bop(argv: string[], options: RunOptions = {}) {
+async function banmen(argv: string[], options: RunOptions = {}) {
   const server = options.server ?? fakeServer();
   let stdout = '';
   let stderr = '';
@@ -160,9 +160,9 @@ function usageError(result: { code: number; stderr: string }) {
 
 const spaceConfig = () => memoryStore(oneProfile({ team: 'aoba', space: 'ws-config' }));
 
-describe('bop call の引数の型の変換', () => {
+describe('banmen call の引数の型の変換', () => {
   test('string、number、integer、boolean、null を許す項目の null を、入力の JSON Schema の型で変える', async () => {
-    const { code, server } = await bop(
+    const { code, server } = await banmen(
       [
         'call',
         'task-edit',
@@ -194,7 +194,7 @@ describe('bop call の引数の型の変換', () => {
   });
 
   test('boolean の false と、null を許す項目の文字列はそのまま', async () => {
-    const { code, server } = await bop(
+    const { code, server } = await banmen(
       ['call', 'task-edit', '--task_id', 't-1', '--done', 'false', '--due', '2026-11-01'],
       {
         config: spaceConfig(),
@@ -219,14 +219,14 @@ describe('bop call の引数の型の変換', () => {
     ['object の項目', ['--meta', 'x']],
   ] as const) {
     test(`${label}は使い方の誤り（2）で、操作を呼ばない`, async () => {
-      const result = await bop(['call', 'task-edit', '--task_id', 't-1', ...args], { config: spaceConfig() });
+      const result = await banmen(['call', 'task-edit', '--task_id', 't-1', ...args], { config: spaceConfig() });
       usageError(result);
       assert.equal(result.server.calls().length, 0);
     });
   }
 
   test('--<項目> が JSON の同じ項目に勝ち、ほかの項目は JSON のまま', async () => {
-    const { code, server } = await bop(
+    const { code, server } = await banmen(
       ['call', 'task-edit', '{"task_id":"t-1","title":"古い題名"}', '--title', '新しい題名'],
       {
         config: spaceConfig(),
@@ -237,7 +237,7 @@ describe('bop call の引数の型の変換', () => {
   });
 
   test('JSON の入力は object/array の項目もそのまま送る', async () => {
-    const { code, server } = await bop(['call', 'task-edit', '{"task_id":"t-1","labels":["急ぎ"],"meta":{"k":1}}'], {
+    const { code, server } = await banmen(['call', 'task-edit', '{"task_id":"t-1","labels":["急ぎ"],"meta":{"k":1}}'], {
       config: spaceConfig(),
     });
     assert.equal(code, 0);
@@ -250,29 +250,29 @@ describe('bop call の引数の型の変換', () => {
   });
 
   test('壊れた JSON は 2 で、操作を呼ばない', async () => {
-    const result = await bop(['call', 'task-edit', '{"task_id":'], { config: spaceConfig() });
+    const result = await banmen(['call', 'task-edit', '{"task_id":'], { config: spaceConfig() });
     usageError(result);
     assert.equal(result.server.calls().length, 0);
   });
 
   test('無い操作名は 2 で、操作を呼ばない', async () => {
-    const result = await bop(['call', 'no-such-operation']);
+    const result = await banmen(['call', 'no-such-operation']);
     usageError(result);
     assert.equal(result.server.calls().length, 0);
   });
 
   test('操作名が無い call は 2', async () => {
-    usageError(await bop(['call']));
+    usageError(await banmen(['call']));
   });
 
   test('無いコマンドは 2', async () => {
-    usageError(await bop(['launch']));
+    usageError(await banmen(['launch']));
   });
 });
 
-describe('bop call の URL と認証', () => {
+describe('banmen call の URL と認証', () => {
   test('チームの外の操作は /api/<name> に POST し、Authorization: Bearer を付け、space_id を補わない', async () => {
-    const { code, server } = await bop(['call', 'who-am-i'], { config: spaceConfig() });
+    const { code, server } = await banmen(['call', 'who-am-i'], { config: spaceConfig() });
     assert.equal(code, 0);
     const [call] = server.calls();
     assert.equal(call!.url, `${URL_MAIN}/api/who-am-i`);
@@ -282,28 +282,28 @@ describe('bop call の URL と認証', () => {
   });
 
   test('一覧を取る呼び出しにも Authorization: Bearer が付く', async () => {
-    const { server } = await bop(['call', 'who-am-i']);
+    const { server } = await banmen(['call', 'who-am-i']);
     const list = server.requests.find((request) => request.url === `${URL_MAIN}/api/operation-list`);
     assert.ok(list, '一覧を /api/operation-list から取る');
     assert.equal(list.authorization, `Bearer ${TOKEN_MAIN}`);
   });
 
   test('チームの中の操作は /api/<slug>/<name>、slug は encode する', async () => {
-    const { code, server } = await bop(['call', 'task-get', '--task_id', 't-1', '--team', 'aoba kobo/x']);
+    const { code, server } = await banmen(['call', 'task-get', '--task_id', 't-1', '--team', 'aoba kobo/x']);
     assert.equal(code, 0);
     assert.equal(server.calls()[0]!.url, `${URL_MAIN}/api/aoba%20kobo%2Fx/task-get`);
     assert.deepEqual(server.calls()[0]!.body, { task_id: 't-1' });
   });
 
   test('チームの中の操作でチームがどこにも無ければ 2 で、操作を呼ばない', async () => {
-    const result = await bop(['call', 'task-get', '--task_id', 't-1']);
+    const result = await banmen(['call', 'task-get', '--task_id', 't-1']);
     usageError(result);
     assert.equal(result.server.calls().length, 0);
   });
 
   test('成功の応答は標準出力に 2 字下げの JSON で、終了コード 0', async () => {
     const server = fakeServer({ reply: () => ({ status: 200, body: { account_id: 'acc-1', nested: { a: 1 } } }) });
-    const { code, stdout, stderr } = await bop(['call', 'who-am-i'], { server });
+    const { code, stdout, stderr } = await banmen(['call', 'who-am-i'], { server });
     assert.equal(code, 0);
     assert.equal(stderr, '');
     assert.deepEqual(JSON.parse(stdout), { account_id: 'acc-1', nested: { a: 1 } });
@@ -316,14 +316,14 @@ describe('チームとスペースの補い', () => {
 
   test('チームは --team > BANMEN_TEAM > 設定', async () => {
     const config = () => memoryStore(oneProfile({ team: 'from-config' }));
-    const viaConfig = await bop(['call', 'task-get', '--task_id', 't'], { config: config() });
+    const viaConfig = await banmen(['call', 'task-get', '--task_id', 't'], { config: config() });
     assert.equal(orgOf(viaConfig.server.calls()[0]!.url), 'from-config');
-    const viaEnv = await bop(['call', 'task-get', '--task_id', 't'], {
+    const viaEnv = await banmen(['call', 'task-get', '--task_id', 't'], {
       config: config(),
       env: { BANMEN_TEAM: 'from-env' },
     });
     assert.equal(orgOf(viaEnv.server.calls()[0]!.url), 'from-env');
-    const viaFlag = await bop(['call', 'task-get', '--task_id', 't', '--team', 'from-flag'], {
+    const viaFlag = await banmen(['call', 'task-get', '--task_id', 't', '--team', 'from-flag'], {
       config: config(),
       env: { BANMEN_TEAM: 'from-env' },
     });
@@ -332,7 +332,7 @@ describe('チームとスペースの補い', () => {
 
   test('space_id は 入力 > --space > BANMEN_SPACE > 設定', async () => {
     const spaceOf = async (args: string[], env: Record<string, string> = {}) => {
-      const { code, server } = await bop(['call', 'space-peek', ...args], { config: spaceConfig(), env });
+      const { code, server } = await banmen(['call', 'space-peek', ...args], { config: spaceConfig(), env });
       assert.equal(code, 0);
       return (server.calls()[0]!.body as { space_id: string }).space_id;
     };
@@ -346,21 +346,21 @@ describe('チームとスペースの補い', () => {
 
 describe('設定が無い、つながらない、API のエラー', () => {
   test('設定ファイルも環境変数も無ければ 2', async () => {
-    const result = await bop(['call', 'who-am-i'], { config: memoryStore() });
+    const result = await banmen(['call', 'who-am-i'], { config: memoryStore() });
     usageError(result);
     assert.equal(result.server.requests.length, 0);
   });
 
   test('url だけの接続先は 2', async () => {
     usageError(
-      await bop(['call', 'who-am-i'], {
+      await banmen(['call', 'who-am-i'], {
         config: memoryStore({ profiles: { main: { url: URL_MAIN } }, default_profile: 'main' }),
       }),
     );
   });
 
   test('token だけの接続先は、既定の URL（本番）へ送る', async () => {
-    const { code, server } = await bop(['call', 'who-am-i'], {
+    const { code, server } = await banmen(['call', 'who-am-i'], {
       config: memoryStore({ profiles: { main: { token: TOKEN_MAIN } }, default_profile: 'main' }),
     });
     assert.equal(code, 0);
@@ -372,7 +372,7 @@ describe('設定が無い、つながらない、API のエラー', () => {
   });
 
   test('BANMEN_TOKEN だけで設定にも url が無ければ、既定の URL へ BANMEN_TOKEN を送る', async () => {
-    const { code, server } = await bop(['call', 'who-am-i'], {
+    const { code, server } = await banmen(['call', 'who-am-i'], {
       config: memoryStore(),
       env: { BANMEN_TOKEN: TOKEN_ENV },
     });
@@ -382,7 +382,7 @@ describe('設定が無い、つながらない、API のエラー', () => {
   });
 
   test('BANMEN_TOKEN だけで設定に url があれば、設定の url へ環境変数のトークンを送らず 2', async () => {
-    const result = await bop(['call', 'who-am-i'], {
+    const result = await banmen(['call', 'who-am-i'], {
       config: memoryStore({ profiles: { main: { url: URL_MAIN, token: TOKEN_MAIN } } }),
       env: { BANMEN_TOKEN: TOKEN_ENV },
     });
@@ -391,7 +391,7 @@ describe('設定が無い、つながらない、API のエラー', () => {
   });
 
   test('環境変数の BANMEN_URL と BANMEN_TOKEN だけでも呼べる', async () => {
-    const { code, server } = await bop(['call', 'who-am-i'], {
+    const { code, server } = await banmen(['call', 'who-am-i'], {
       config: memoryStore(),
       env: { BANMEN_URL: URL_SUB, BANMEN_TOKEN: TOKEN_ENV },
     });
@@ -401,13 +401,13 @@ describe('設定が無い、つながらない、API のエラー', () => {
   });
 
   test('つながらない（fetch が投げる）ときは 3 で connection_failed', async () => {
-    const { code, stderr } = await bop(['call', 'who-am-i'], { server: fakeServer({ throws: true }) });
+    const { code, stderr } = await banmen(['call', 'who-am-i'], { server: fakeServer({ throws: true }) });
     assert.equal(code, 3);
     assert.equal(JSON.parse(stderr).error.code, 'connection_failed');
   });
 
-  test('bop ops もつながらなければ 3', async () => {
-    const { code } = await bop(['ops'], { server: fakeServer({ throws: true }) });
+  test('banmen ops もつながらなければ 3', async () => {
+    const { code } = await banmen(['ops'], { server: fakeServer({ throws: true }) });
     assert.equal(code, 3);
   });
 
@@ -415,7 +415,7 @@ describe('設定が無い、つながらない、API のエラー', () => {
     test(`API の ${status} は標準エラーに {status, error} を出し、終了コード 1`, async () => {
       const error = { code: status === 403 ? 'forbidden' : 'not_found', message: '架空のエラー' };
       const server = fakeServer({ reply: () => ({ status, body: { error } }) });
-      const { code, stdout, stderr } = await bop(['call', 'who-am-i'], { server });
+      const { code, stdout, stderr } = await banmen(['call', 'who-am-i'], { server });
       assert.equal(code, 1);
       assert.equal(stdout, '');
       assert.deepEqual(JSON.parse(stderr), { status, error });
@@ -432,7 +432,7 @@ describe('名前付きの接続先', () => {
     },
   });
   const target = async (args: string[], env: Record<string, string> = {}, config = twoProfiles()) => {
-    const { code, server } = await bop(['call', 'who-am-i', ...args], { config: memoryStore(config), env });
+    const { code, server } = await banmen(['call', 'who-am-i', ...args], { config: memoryStore(config), env });
     assert.equal(code, 0);
     const call = server.calls()[0]!;
     return { url: call.url, authorization: call.authorization };
@@ -468,16 +468,16 @@ describe('名前付きの接続先', () => {
   });
 
   test('無い接続先を --profile で選ぶと 2', async () => {
-    usageError(await bop(['call', 'who-am-i', '--profile', 'ghost'], { config: memoryStore(twoProfiles()) }));
+    usageError(await banmen(['call', 'who-am-i', '--profile', 'ghost'], { config: memoryStore(twoProfiles()) }));
   });
 });
 
-describe('bop config', () => {
+describe('banmen config', () => {
   test('config set url と、標準入力から読んだ config set token で、その接続先から呼べる', async () => {
     const config = memoryStore();
-    assert.equal((await bop(['config', 'set', 'url', URL_SUB], { config })).code, 0);
-    assert.equal((await bop(['config', 'set', 'token'], { config, stdin: `${TOKEN_STDIN}\n` })).code, 0);
-    const { code, server } = await bop(['call', 'who-am-i'], { config });
+    assert.equal((await banmen(['config', 'set', 'url', URL_SUB], { config })).code, 0);
+    assert.equal((await banmen(['config', 'set', 'token'], { config, stdin: `${TOKEN_STDIN}\n` })).code, 0);
+    const { code, server } = await banmen(['call', 'who-am-i'], { config });
     assert.equal(code, 0);
     assert.equal(server.calls()[0]!.url, `${URL_SUB}/api/who-am-i`);
     assert.equal(server.calls()[0]!.authorization, `Bearer ${TOKEN_STDIN}`);
@@ -490,9 +490,12 @@ describe('bop config', () => {
       ['team', 'kaede'],
       ['space', 'ws-kaede'],
     ] as const) {
-      assert.equal((await bop(['config', 'set', key, value, '--profile', 'work'], { config })).code, 0);
+      assert.equal((await banmen(['config', 'set', key, value, '--profile', 'work'], { config })).code, 0);
     }
-    assert.equal((await bop(['config', 'set', 'token', '--profile', 'work'], { config, stdin: TOKEN_STDIN })).code, 0);
+    assert.equal(
+      (await banmen(['config', 'set', 'token', '--profile', 'work'], { config, stdin: TOKEN_STDIN })).code,
+      0,
+    );
     assert.deepEqual(config.current()!.profiles.work, {
       url: URL_SUB,
       token: TOKEN_STDIN,
@@ -504,12 +507,12 @@ describe('bop config', () => {
 
   test('config set token は引数のトークンを受け付けず 2、設定も変えない', async () => {
     const config = memoryStore(oneProfile());
-    usageError(await bop(['config', 'set', 'token', TOKEN_SUB], { config }));
+    usageError(await banmen(['config', 'set', 'token', TOKEN_SUB], { config }));
     assert.equal(config.current()!.profiles.main!.token, TOKEN_MAIN);
   });
 
   test('config show はトークンを伏せ、ほかの値は見せる', async () => {
-    const { code, stdout } = await bop(['config', 'show'], {
+    const { code, stdout } = await banmen(['config', 'show'], {
       config: memoryStore(oneProfile({ team: 'aoba', space: 'ws-aoba' })),
     });
     assert.equal(code, 0);
@@ -523,44 +526,44 @@ describe('bop config', () => {
       default_profile: 'main',
       profiles: { main: { url: URL_MAIN, token: TOKEN_MAIN }, sub: { url: URL_SUB, token: TOKEN_SUB } },
     });
-    assert.equal((await bop(['config', 'use', 'sub'], { config })).code, 0);
+    assert.equal((await banmen(['config', 'use', 'sub'], { config })).code, 0);
     assert.equal(config.current()!.default_profile, 'sub');
-    const { server } = await bop(['call', 'who-am-i'], { config });
+    const { server } = await banmen(['call', 'who-am-i'], { config });
     assert.equal(server.calls()[0]!.url, `${URL_SUB}/api/who-am-i`);
   });
 });
 
-describe('bop ops', () => {
+describe('banmen ops', () => {
   test('一覧に操作の名前が並び、終了コード 0', async () => {
-    const { code, stdout } = await bop(['ops']);
+    const { code, stdout } = await banmen(['ops']);
     assert.equal(code, 0);
     for (const operation of catalog.operations) assert.ok(stdout.includes(operation.name), operation.name);
   });
 
-  test('bop ops <操作名> は説明と入力の形を見せる', async () => {
-    const { code, stdout } = await bop(['ops', 'task-edit']);
+  test('banmen ops <操作名> は説明と入力の形を見せる', async () => {
+    const { code, stdout } = await banmen(['ops', 'task-edit']);
     assert.equal(code, 0);
     assert.ok(stdout.includes('タスクを書き換える'), stdout);
     for (const key of ['space_id', 'task_id', 'points', 'due']) assert.ok(stdout.includes(key), key);
   });
 
   test('無い操作名は 2', async () => {
-    usageError(await bop(['ops', 'no-such-operation']));
+    usageError(await banmen(['ops', 'no-such-operation']));
   });
 });
 
 describe('コマンドの名前', () => {
   test('無いコマンドは使い方の誤りで、一覧の出し方を案内する', async () => {
-    const result = await bop(['nope']);
+    const result = await banmen(['nope']);
     usageError(result);
-    assert.match(JSON.parse(result.stderr).error.message, /unknown command .*bop help/);
+    assert.match(JSON.parse(result.stderr).error.message, /unknown command .*banmen help/);
   });
 });
 
-describe('--allow-write は bop mcp だけが受ける', () => {
-  test('bop call と bop ops に付けると使い方の誤りのまま', async () => {
-    usageError(await bop(['call', 'who-am-i', '--allow-write']));
-    usageError(await bop(['call', 'who-am-i', '--allow-write', 'true']));
-    usageError(await bop(['ops', '--allow-write']));
+describe('--allow-write は banmen mcp だけが受ける', () => {
+  test('banmen call と banmen ops に付けると使い方の誤りのまま', async () => {
+    usageError(await banmen(['call', 'who-am-i', '--allow-write']));
+    usageError(await banmen(['call', 'who-am-i', '--allow-write', 'true']));
+    usageError(await banmen(['ops', '--allow-write']));
   });
 });

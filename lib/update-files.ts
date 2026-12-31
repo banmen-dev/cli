@@ -1,4 +1,4 @@
-// bop update とお知らせのうち、ファイルとプロセスに触れる所
+// banmen update とお知らせのうち、ファイルとプロセスに触れる所
 import type { InstallResult, UpdateDeps } from './update.ts';
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -7,9 +7,9 @@ import { basename, dirname } from 'node:path';
 
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-// install.sh は、置き場所のディレクトリの bop という名前のファイルを置き換える。実行中のファイルがその名前のときだけ更新できる。
-// Node で動かしたとき（実行中のファイルは node）と、手元で作った dist/bop-linux-x64 などは外れる
-export function installedBop(
+// install.sh は、置き場所のディレクトリの banmen という名前のファイルを置き換える。実行中のファイルがその名前のときだけ更新できる。
+// Node で動かしたとき（実行中のファイルは node）と、手元で作った dist/banmen-linux-x64 などは外れる
+export function installedBinary(
   execPath: string,
   env: Record<string, string | undefined>,
 ): UpdateDeps['installed'] | undefined {
@@ -20,7 +20,7 @@ export function installedBop(
   } catch {
     return undefined;
   }
-  if (basename(path) !== 'bop') return undefined;
+  if (basename(path) !== 'banmen') return undefined;
   return { path, install: (script, version) => runInstaller(path, script, version, env) };
 }
 
@@ -35,7 +35,7 @@ function run(file: string, args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
-// 照合、起動の確かめ、置き換えは install.sh が受け持つ（失敗したら前の bop を残す）
+// 照合、起動の確かめ、置き換えは install.sh が受け持つ（失敗したら前の banmen を残す）
 async function runInstaller(
   path: string,
   script: string,
@@ -43,19 +43,22 @@ async function runInstaller(
   parentEnv: Record<string, string | undefined>,
 ): Promise<InstallResult> {
   // LC_ALL: 誤りの文は英語で出す決まりなので、mkdir や curl の文も英語にする
-  const env: NodeJS.ProcessEnv = { ...parentEnv, LC_ALL: 'C', BOP_INSTALL_DIR: dirname(path) };
+  const env: NodeJS.ProcessEnv = { ...parentEnv, LC_ALL: 'C', BANMEN_INSTALL_DIR: dirname(path) };
   // 入れるのに要らないトークンを、子のプロセスに渡さない
   delete env.BANMEN_TOKEN;
-  if (version === undefined) delete env.BOP_VERSION;
-  else env.BOP_VERSION = version;
+  // 前の名前の環境変数が残っていても、渡した値だけに従わせる
+  delete env.BOP_INSTALL_DIR;
+  delete env.BOP_VERSION;
+  if (version === undefined) delete env.BANMEN_VERSION;
+  else env.BANMEN_VERSION = version;
   const installed = await run('sh', ['-c', script], env);
   if (!installed.ok) return { ok: false, reason: reasonOf(installed.stderr) };
   const actual = await run(path, ['--version'], env);
-  if (!actual.ok) return { ok: false, reason: 'the new bop was placed but cannot run' };
+  if (!actual.ok) return { ok: false, reason: 'the new banmen was placed but cannot run' };
   return { ok: true, version: actual.stdout.trim() };
 }
 
-// 理由は最後の行にある。BOP_DOWNLOAD_URL に認証情報が入りうるので、URL は伏せる
+// 理由は最後の行にある。BANMEN_DOWNLOAD_URL に認証情報が入りうるので、URL は伏せる
 function reasonOf(stderr: string): string {
   const last = stderr.trim().split('\n').at(-1) ?? '';
   return last.replace(/\b(?:https?|file):[^\s)]+/g, '<url>') || 'install.sh failed';
