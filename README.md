@@ -27,7 +27,7 @@ bop --version
 ### 更新と削除
 
 - 更新: `bop update` を打つ（下の「update」）。0.5.0 以前の `bop` にはこのコマンドが無いので、入れたときの1行をもう一度打つ
-- 削除: `rm ~/.local/bin/bop`（`BOP_INSTALL_DIR` で入れたならその下の `bop`）。設定も消すなら `~/.config/banmen/config.json`（下の「保存先」）を、控えも消すなら `~/.cache/banmen` を消す
+- 削除: `bop uninstall` を打つ（下の「uninstall」）。0.8.0 以前の `bop` にはこのコマンドが無いので、`rm ~/.local/bin/bop`（`BOP_INSTALL_DIR` で入れたならその下の `bop`）で消し、控えは `~/.cache/banmen`、設定は `~/.config/banmen/config.json`（下の「保存先」）を消す
 
 ### 新しい版のお知らせ
 
@@ -207,10 +207,11 @@ bop mcp --team /me
 
 | 結果 | 出力 | 終了コード |
 | --- | --- | --- |
-| 成功 | 標準出力に JSON（短いコマンドと `bop update` は `--json` のとき。付けなければ表か文） | 0 |
+| 成功 | 標準出力に JSON（短いコマンド、`bop update`、`bop uninstall` は `--json` のとき。付けなければ表か文） | 0 |
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error", "cf_ray"}`（下の「エラーの原因を追う」） | 1 |
 | 使い方の誤り（対象の操作を送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | `bop update` の失敗（`update_failed`） | 標準エラーに `{"error": {"code": "update_failed", …}}` | 1 |
+| `bop uninstall` の失敗（`uninstall_failed`） | 標準エラーに `{"error": {"code": "uninstall_failed", …}}` | 1 |
 | 課題 ID の課題が無い（短いコマンド）、設定の項目が無い（`bop config get`）（`not_found`） | 標準エラーに `{"error": {"code": "not_found", …}}` | 1 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
@@ -274,6 +275,32 @@ bop update --json
 - 動いている `bop mcp` は、起動し直すまで前の版のまま
 - つなぐ先は GitHub だけ。トークンと設定を読まず、Banmen のサーバーには何も送らない
 - `BOP_DOWNLOAD_URL`（`https:` か `file:`）があれば、公式の Release の代わりに、そこの `install.sh` と資産を使う。版は比べない
+
+### uninstall
+
+```bash
+bop uninstall           # bop と控えを消し、設定は残す
+bop uninstall --purge   # 設定（API トークン）も消す
+```
+
+確かめの質問はせず、すぐに消す。結果は読む文で出し、`--json` を付けると、消したものを `removed`、残したものを `kept` にパスで並べる。
+
+```
+Deleted /home/aoba/.local/bin/bop
+Deleted /home/aoba/.cache/banmen/operations
+Deleted /home/aoba/.cache/banmen/update-check
+Kept /home/aoba/.config/banmen/config.json (it can hold your API token). To delete it:
+  rm '/home/aoba/.config/banmen/config.json'
+```
+
+- 消す `bop` は、いま動いているもの（シンボリックリンクから呼んだときは、その先の実体。リンクは残る）。`BOP_INSTALL_DIR` は見ない。別の場所にも入れてあれば、そちらは残る
+- `install.sh` で入れた `bop` だけが使える。ソースから動かしたときと、ファイルの名前が `bop` でないときは使い方の誤り（2）で、何も消さない。ほかの道具（mise など）が `bop` という名前で置いたものは見分けられないので、その道具で消す
+- `bop` を消せない場所なら `uninstall_failed`（1）で終わり、控えと設定にも触れない
+- 設定ファイルはトークンを持つので、`--purge` を付けない限り残し、場所を出す。`--purge` で消しても、トークンは無効にならない。無効にするのは Banmen の画面でする
+- `--purge` で設定を消せなかったときは `uninstall_failed`（1）。`bop` はもう消えているので、出た場所を手で消す
+- `banmen` のディレクトリは、空になったときだけ消す
+- シェルの設定には触れない。`install.sh` の案内で PATH に足した行は、ほかに使っていなければ手で消す。AI の道具に登録した `bop mcp` も、その道具で外す（`claude mcp remove banmen` など）
+- 設定の中身は読まず、何も送らない
 
 ### licenses
 

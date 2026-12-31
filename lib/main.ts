@@ -38,7 +38,7 @@ export type CliDeps = {
   terminal?: Terminal;
 };
 
-// 終了コード: API のエラー、応答の誤り、更新の失敗は 1、使い方の誤りは 2、fetch が投げたときは 3
+// 終了コード: API のエラー、応答の誤り、更新と削除の失敗は 1、使い方の誤りは 2、fetch が投げたときは 3
 export async function main(argv: string[], deps: CliDeps): Promise<number> {
   try {
     const command = argv[0] === '--help' || argv[0] === '-h' ? 'help' : argv[0];
@@ -72,11 +72,11 @@ export async function main(argv: string[], deps: CliDeps): Promise<number> {
 
 const VERSION_COMMANDS = ['version', '--version', '-v', '-V'];
 
-// ops、call、config、update、mcp、version、licenses の --help の文。使い方を求めていなければ undefined。
-// トークンと設定を読まず、何も送らない。bop.ts は、update と mcp を直に走らせる前にこれを見る
+// ops、call、config、update、uninstall、mcp、version、licenses の --help の文。使い方を求めていなければ undefined。
+// トークンと設定を読まず、何も送らない。bop.ts は、update、uninstall、mcp を直に走らせる前にこれを見る
 export function helpPageOf(argv: readonly string[]): string | undefined {
   const [command = '', ...args] = argv;
-  if (!Object.hasOwn(PAGES, command) || !wantsHelp(args, ['json', 'allow-write'])) return undefined;
+  if (!Object.hasOwn(PAGES, command) || !wantsHelp(args, ['json', 'allow-write', 'purge'])) return undefined;
   return pageText(PAGES[command]!);
 }
 
@@ -124,7 +124,8 @@ export type JsonSchema = {
   enum?: unknown[];
 };
 
-export type CliErrorCode = 'usage' | 'connection_failed' | 'invalid_response' | 'not_found' | 'update_failed';
+export type CliErrorCode =
+  'usage' | 'connection_failed' | 'invalid_response' | 'not_found' | 'update_failed' | 'uninstall_failed';
 export class CliError extends Error {
   readonly code: CliErrorCode;
   constructor(code: CliErrorCode, message: string) {
