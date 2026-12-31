@@ -76,7 +76,7 @@ bop ops <操作名>       # 説明と、入力と出力の JSON Schema
 ```bash
 bop call <操作名> [JSON] [--<項目> <値>]... [--team <slug>] [--space <ID>] [--profile <名前>]
 bop call me
-bop call task-get --task_id <ID>
+bop call subtask-detail --subtask_id <ID>
 ```
 
 - `--team` と `--space` で既定を上書きする。`space_id` は入力に無いときだけ補う
