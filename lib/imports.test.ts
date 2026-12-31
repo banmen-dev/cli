@@ -28,13 +28,22 @@ test('package.json の exports は、Banmen のテストが引く3つのファ�
   assert.deepEqual(pkg.exports, Object.fromEntries(EXPORTED.map((path) => [`./${path}`, `./${path}`])));
 });
 
-test('exports の3つと、それが取り込む lib/version.ts は node の組み込みを直に import しない', () => {
-  for (const path of [...EXPORTED, 'lib/version.ts']) {
+// main.ts が取り込み、一緒に Workers の実行環境に入るもの
+const INCLUDED = ['lib/short.ts', 'lib/version.ts', 'lib/view.ts'];
+
+test('exports の3つと、それが取り込むファイルは node の組み込みを直に import しない', () => {
+  for (const path of [...EXPORTED, ...INCLUDED]) {
     for (const specifier of specifiersOf(readFileSync(join(cliDir, path), 'utf8'))) {
       assert.ok(!specifier.startsWith('node:'), `${path} が ${specifier} を import している`);
     }
   }
-  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'main.ts'), 'utf8')), ['./version.ts']);
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'main.ts'), 'utf8')), [
+    './short.ts',
+    './version.ts',
+    './view.ts',
+  ]);
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'short.ts'), 'utf8')), ['./main.ts', './view.ts']);
+  assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'view.ts'), 'utf8')), []);
   assert.deepEqual(specifiersOf(readFileSync(join(cliDir, 'lib', 'version.ts'), 'utf8')), ['../package.json']);
 });
 
