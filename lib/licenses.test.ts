@@ -75,6 +75,8 @@ function banmen(argv: string[], cwd?: string) {
       (error, stdout, stderr) =>
         resolveRun({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr }),
     );
+    // 標準入力を読まないコマンドが先に終わると EPIPE になる。合否は終了コードと出力で決める
+    child.stdin!.on('error', () => {});
     child.stdin!.end('');
   });
 }

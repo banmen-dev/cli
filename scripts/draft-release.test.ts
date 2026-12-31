@@ -108,7 +108,7 @@ const input = (over: Partial<DraftInput> = {}): DraftInput => ({
 });
 
 describe('draftRelease', () => {
-  test('資産を載せ終えてから版の名前に替え、その後で前の下書きを消す。公開はしない', async () => {
+  test('資産を載せ終えてからバージョンの名前に替え、その後で前の下書きを消す。公開はしない', async () => {
     const world = github([row(1, 'v0.6.1'), row(2, 'v0.6.0', { draft: false })]);
     assert.deepEqual(await draftRelease(input(), world.request), { skipped: false, url: 'https://example/draft' });
     assert.deepEqual(world.log, [
@@ -131,7 +131,7 @@ describe('draftRelease', () => {
     );
   });
 
-  test('載せている途中の下書きは、版のタグを持たないプレリリースで、前の下書きはそのまま残る', async () => {
+  test('載せている途中の下書きは、バージョンのタグを持たないプレリリースで、前の下書きはそのまま残る', async () => {
     const seen: unknown[] = [];
     const world = github([row(1, 'v0.6.1')], {
       onUpload: () => {
@@ -146,7 +146,7 @@ describe('draftRelease', () => {
     ]);
   });
 
-  test('載せるのに失敗したら版の名前に替えず、次の実行が残りを消して作り直す', async () => {
+  test('載せるのに失敗したらバージョンの名前に替えず、次の実行が残りを消して作り直す', async () => {
     const releases = [row(1, 'v0.6.1')];
     const broken = github(releases, { onUpload: (name) => name !== 'install.sh' });
     await assert.rejects(draftRelease(input(), broken.request), /500/);
@@ -163,7 +163,7 @@ describe('draftRelease', () => {
     );
   });
 
-  test('資産の大きさが合わなければ、版の名前に替えない', async () => {
+  test('資産の大きさが合わなければ、バージョンの名前に替えない', async () => {
     const world = github([]);
     const short = (async (url: string, init: RequestInit) => {
       const response = await world.request(url, init);
@@ -180,7 +180,7 @@ describe('draftRelease', () => {
     assert.deepEqual(world.log, []);
   });
 
-  test('同じ版が公開済みなら止まる。前方だけが同じタグ（v0.7.0-rc.1）は別の版として扱う', async () => {
+  test('同じバージョンが公開済みなら止まる。前方だけが同じタグ（v0.7.0-rc.1）は別のバージョンとして扱う', async () => {
     const used = github([row(1, 'v0.7.0')], { tags: ['v0.7.0'] });
     await assert.rejects(draftRelease(input(), used.request), /v0\.7\.0 は公開済み/);
     assert.deepEqual(used.log, []);
@@ -188,7 +188,7 @@ describe('draftRelease', () => {
     assert.equal((await draftRelease(input(), free.request)).skipped, false);
   });
 
-  test('載せている間に前の下書きが publish されたら、同じ版の下書きを作らない', async () => {
+  test('載せている間に前の下書きが publish されたら、同じバージョンの下書きを作らない', async () => {
     const world = github([row(1, 'v0.7.0')], {
       onUpload: () => {
         if (!world.tags.includes('v0.7.0')) world.tags.push('v0.7.0');

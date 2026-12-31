@@ -1,4 +1,4 @@
-// 知らない範囲（scope）の操作を飛ばす一覧の読み方、既定の接続先とトークンの組の決まり、MCP の版を確かめる
+// 知らない範囲（scope）の操作を飛ばす一覧の読み方、既定の接続先とトークンの組の決まり、MCP のバージョンを確かめる
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, test } from 'node:test';
@@ -249,8 +249,8 @@ describe('選んだ接続先と環境変数のトークン', () => {
   });
 });
 
-describe('MCP の版', () => {
-  test('initialize が返す名前は banmen、版は package.json の version と同じ', async () => {
+describe('MCP のバージョン', () => {
+  test('initialize が返す名前は banmen、バージョンは package.json の version と同じ', async () => {
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     const w = world(local);
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

@@ -1,4 +1,4 @@
-// 操作の一覧の控えのファイル
+// 操作の一覧のキャッシュのファイル
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,7 +37,7 @@ test('本人だけが読める権限で書き、書きかけのファイルを�
   assert.equal(statSync(join(dir, 'a.json')).mode & 0o777, 0o600);
 });
 
-test('期限を過ぎた控えと、更新日時が先の控えは使わない', async () => {
+test('期限を過ぎたキャッシュと、更新日時が先のキャッシュは使わない', async () => {
   const store = fileCatalogStore(dir);
   await store.write('a', 'x');
   setAge(join(dir, 'a.json'), CATALOG_MAX_AGE_MS - 60_000);
@@ -48,7 +48,7 @@ test('期限を過ぎた控えと、更新日時が先の控えは使わない',
   assert.equal(await store.read('a'), undefined);
 });
 
-test('書くときに、期限を過ぎたほかの控えと書きかけを消す', async () => {
+test('書くときに、期限を過ぎたほかのキャッシュと書きかけを消す', async () => {
   const store = fileCatalogStore(dir);
   await store.write('fresh', 'x');
   for (const name of ['old.json', 'old.123.tmp']) {

@@ -14,7 +14,7 @@ export type ConfigStore = {
   write(config: Config): Promise<void>;
 };
 
-// 操作の一覧の控えの置き場所。key はファイル名に使える16進の文字列。text にトークンは入らない。
+// 操作の一覧のキャッシュの置き場所。key はファイル名に使える16進の文字列。text にトークンは入らない。
 // read は、無いか古いものに undefined を返す
 export type CatalogStore = {
   read(key: string): Promise<string | undefined>;
@@ -101,7 +101,7 @@ export function reportOf(error: unknown): { text: string; exitCode: number } {
   return { text: JSON.stringify({ error: { code: 'internal_error', message: 'unexpected failure' } }), exitCode: 1 };
 }
 
-// この版の banmen が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
+// このバージョンの banmen が知っている範囲。型と一覧の読み方（catalogFor）が同じ定義を使う
 const SCOPE_NAMES = ['outside', 'team', 'space'] as const;
 
 export type CatalogOperation = {
@@ -112,7 +112,7 @@ export type CatalogOperation = {
   input_schema: JsonSchema;
   output_schema: JsonSchema;
 };
-// 操作を呼ぶのに要る項目。控えにはこれだけを置く（説明と出力の Schema は大きく、呼ぶのには要らない）
+// 操作を呼ぶのに要る項目。キャッシュにはこれだけを置く（説明と出力の Schema は大きく、呼ぶのには要らない）
 export type CallableOperation = Pick<CatalogOperation, 'name' | 'mode' | 'scope' | 'input_schema'>;
 export type JsonSchema = {
   type?: string | string[];
@@ -373,8 +373,8 @@ function isCatalog(body: unknown): body is { operations: Record<string, unknown>
   );
 }
 
-// 控えは、応答の X-Banmen-Version が Release の版（vX.Y.Z）のときだけ作る。操作の一覧はサーバーの版が変わらない限り同じ。
-// 手元のサーバーの版は dev のままで、操作を足しても変わらないので覚えない
+// キャッシュは、応答の X-Banmen-Version が Release のバージョン（vX.Y.Z）のときだけ作る。操作の一覧はサーバーのバージョンが変わらない限り同じ。
+// 手元のサーバーのバージョンは dev のままで、操作を足しても変わらないので覚えない
 const VERSION_HEADER = 'X-Banmen-Version';
 const RELEASE_VERSION = /^v\d+\.\d+\.\d+$/;
 
@@ -390,7 +390,7 @@ const knownOperations = <T extends { scope: string }>(operations: readonly T[]) 
 
 type RememberedCatalog = { version: string; operations: CallableOperation[] };
 
-// 控えが無い、読めない、形が違うときは undefined（取り直せば済むので、誤りにしない）
+// キャッシュが無い、読めない、形が違うときは undefined（取り直せば済むので、誤りにしない）
 async function rememberedCatalog(deps: CliDeps, connection: Connection): Promise<RememberedCatalog | undefined> {
   if (!deps.catalogStore) return undefined;
   try {
@@ -406,7 +406,7 @@ async function rememberedCatalog(deps: CliDeps, connection: Connection): Promise
   }
 }
 
-// 控えの読み書きの失敗は、呼び出しの結果を変えない（書けない場所でも banmen は動く）
+// キャッシュの読み書きの失敗は、呼び出しの結果を変えない（書けない場所でも banmen は動く）
 async function rememberCatalog(
   deps: CliDeps,
   connection: Connection,
@@ -430,9 +430,9 @@ async function forgetCatalog(deps: CliDeps, connection: Connection): Promise<voi
   }
 }
 
-// 一覧から操作を選んで入力を作る（prepare）。控えがあれば先に控えで試し、使い方の誤りになったら一覧を取り直してもう一度試す
-// （サーバーに足されたばかりの操作や項目を、古い控えで断らないため）。prepare は2回呼ばれうるので、外の値を書き換えない。
-// catalogVersion は控えを使ったときの、その控えの版。callOperation に渡す
+// 一覧から操作を選んで入力を作る（prepare）。キャッシュがあれば先にキャッシュで試し、使い方の誤りになったら一覧を取り直してもう一度試す
+// （サーバーに足されたばかりの操作や項目を、古いキャッシュで断らないため）。prepare は2回呼ばれうるので、外の値を書き換えない。
+// catalogVersion はキャッシュを使ったときの、そのキャッシュのバージョン。callOperation に渡す
 export async function prepareCall<T>(
   deps: CliDeps,
   connection: Connection,
@@ -449,7 +449,7 @@ export async function prepareCall<T>(
   return { prepared: prepare(await catalogFor(deps, connection)) };
 }
 
-// いつもサーバーから取り、控えを書き直す。
+// いつもサーバーから取り、キャッシュを書き直す。
 // 配布した banmen は、サーバーが後から足した範囲（scope）を知らない。知らない範囲の操作だけを一覧から外し、残りは使えるようにする。
 // 外した操作は一覧に無い操作と同じ扱いになる（呼び先のパスを決められないので、outside などに読み替えて送らない）
 export async function catalogFor(deps: CliDeps, connection: Connection): Promise<CatalogOperation[]> {
@@ -612,7 +612,7 @@ async function personalUserId(deps: CliDeps, connection: Connection): Promise<st
 }
 
 // 一覧にある操作を呼ぶ。チームの slug とスペースの ID を補い、API のエラーは ApiCliError で投げる。banmen call と banmen mcp が共通に使う。input は書き換える。
-// catalogVersion（操作を選んだ控えの版）と応答の版が違えば、控えを消す。次の呼び出しは一覧を取り直す。
+// catalogVersion（操作を選んだキャッシュのバージョン）と応答のバージョンが違えば、キャッシュを消す。次の呼び出しは一覧を取り直す。
 // 送った操作は自動では送り直さない（書き込みを2回しないため）
 export async function callOperation(
   deps: CliDeps,
@@ -637,7 +637,7 @@ export async function callOperation(
       : `/api/${personal ? 'me' : encodeURIComponent(team)}/${operation.name}`;
   const response = await request(deps, connection, path, input, userId);
   const version = response.headers.get(VERSION_HEADER);
-  // 版の無い応答は Banmen の外（途中のプロキシなど）が返したもので、控えが古いとは言えない
+  // バージョンの無い応答は Banmen の外（途中のプロキシなど）が返したもので、キャッシュが古いとは言えない
   if (catalogVersion !== undefined && version !== null && version !== catalogVersion)
     await forgetCatalog(deps, connection);
   if (!response.ok) throw await apiError(response);

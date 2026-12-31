@@ -30,7 +30,7 @@ describe('packageRootsOf', () => {
 });
 
 describe('thirdPartyNotice', () => {
-  test('banmen、Bun の版と出典、パッケージを名前の順に、ライセンス文ごと並べる', () => {
+  test('banmen、Bun のバージョンと出典、パッケージを名前の順に、ライセンス文ごと並べる', () => {
     const text = thirdPartyNotice({
       cliLicense: 'MIT License banmen\n',
       cliVersion: '0.2.1',
@@ -52,7 +52,7 @@ describe('thirdPartyNotice', () => {
     assert.ok(!/^## JavaScriptCore$/m.test(text));
   });
 
-  test('LGPL の部分を差し替えて作り直す案内に、banmen と Bun のソースの版つきの入手先、WebKit の指定の場所、手順、コンパイルのフラグを書く', () => {
+  test('LGPL の部分を差し替えて作り直す案内に、banmen と Bun のソースのバージョンつきの入手先、WebKit の指定の場所、手順、コンパイルのフラグを書く', () => {
     const text = thirdPartyNotice({
       cliLicense: 'MIT License banmen\n',
       cliVersion: '0.2.1',
@@ -104,7 +104,7 @@ describe('withVersion', () => {
     }
   });
 
-  test('版の形でないものは断る', () => {
+  test('バージョンの形でないものは断る', () => {
     for (const version of ['', 'v0.7.0', '0.7', '0.7.0-', '0.7.0 ', '0.7.0"', 'latest'])
       assert.throws(() => withVersion(source, version), /版の形/);
   });
@@ -125,7 +125,7 @@ describe('作り方の決まり', () => {
     assert.ok(COMPILE_FLAGS.includes('--no-compile-autoload-bunfig'));
   });
 
-  test('同梱する Bun のライセンス文は .bun-version の版のものがある', () => {
+  test('同梱する Bun のライセンス文は .bun-version のバージョンのものがある', () => {
     const version = readFileSync(new URL('../.bun-version', import.meta.url), 'utf8').trim();
     assert.match(version, /^\d+\.\d+\.\d+$/);
     const license = readFileSync(new URL(`../licenses/bun-v${version}.md`, import.meta.url), 'utf8');

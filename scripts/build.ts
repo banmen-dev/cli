@@ -27,7 +27,7 @@ function bun(args: string[]): string {
   return execFileSync('bun', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
-// ライセンス文は .bun-version の版のものを同梱する。Bun を上げたら licenses/ のライセンス文も取り直す
+// ライセンス文は .bun-version のバージョンのものを同梱する。Bun を上げたら licenses/ のライセンス文も取り直す
 function bunVersion(): string {
   const pinned = readFileSync(join(root, '.bun-version'), 'utf8').trim();
   const actual = bun(['--version']).trim();

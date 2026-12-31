@@ -1,4 +1,4 @@
-// banmen update が実物の install.sh を走らせて置き換える所と、確かめた日時の控え。資産は file: の URL から落とす。
+// banmen update が実物の install.sh を走らせて置き換える所と、確かめた日時のキャッシュ。資産は file: の URL から落とす。
 // BANMEN_BIN を付けると、単体バイナリの写しを banmen という名前で置き、その banmen に自分を置き換えさせる
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -78,7 +78,7 @@ describe('installedBinary', () => {
       assert.equal(installedBinary(other, {}), undefined, other);
   });
 
-  test('同じ場所の banmen を置き換え、新しい banmen の版を返す。BANMEN_INSTALL_DIR が別の場所を指していても従わない', async () => {
+  test('同じ場所の banmen を置き換え、新しい banmen のバージョンを返す。BANMEN_INSTALL_DIR が別の場所を指していても従わない', async () => {
     const result = await install({ BANMEN_INSTALL_DIR: join(root, 'elsewhere') });
     assert.deepEqual(result, { ok: true, version: '99.1.2' });
     assert.equal(statSync(path).mode & 0o777, 0o755);
@@ -86,7 +86,7 @@ describe('installedBinary', () => {
     assert.ok(!existsSync(join(root, 'elsewhere')));
   });
 
-  test('install.sh に渡す版は選んだ版で、環境変数の BANMEN_VERSION ではない。トークンは渡さない', async () => {
+  test('install.sh に渡すバージョンは選んだバージョンで、環境変数の BANMEN_VERSION ではない。トークンは渡さない', async () => {
     const seen = join(root, 'seen');
     const script = `printf '%s|%s' "\${BANMEN_VERSION-unset}" "\${BOP_VERSION-unset}\${BOP_INSTALL_DIR-unset}\${BANMEN_TOKEN-unset}" > '${seen}'; exit 1`;
     const stale = { BANMEN_VERSION: '0.1.0', BOP_VERSION: '0.1.0', BOP_INSTALL_DIR: '/nonexistent' };
@@ -131,7 +131,7 @@ describe('installedBinary', () => {
 });
 
 describe('claimCheck', () => {
-  test('初めてと、間が空いたあとだけ true。時計が戻って先の日時になった控えは使わない', async () => {
+  test('初めてと、間が空いたあとだけ true。時計が戻って先の日時になったキャッシュは使わない', async () => {
     const file = join(root, 'cache', 'banmen', 'update-check');
     const setAge = (ms: number) => utimesSync(file, new Date(Date.now() - ms), new Date(Date.now() - ms));
     assert.equal(await claimCheck(file), true);

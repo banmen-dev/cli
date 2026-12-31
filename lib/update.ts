@@ -1,4 +1,4 @@
-// banmen update（新しい版に入れ替える）と、新しい版のお知らせ。node の組み込みに触れる所（install.sh の起動、確かめた日時の控え）は
+// banmen update（新しいバージョンに入れ替える）と、新しいバージョンのお知らせ。node の組み込みに触れる所（install.sh の起動、確かめた日時のキャッシュ）は
 // update-files.ts に置き、ここは deps で受ける。どちらも Banmen のサーバーには問い合わせず、トークンと設定を読まない
 import { CliError, reportOf, usage } from './main.ts';
 import { SHORT_COMMANDS } from './short.ts';
@@ -30,7 +30,7 @@ const NOTICE_TIMEOUT_MS = 3_000;
 // releases/latest の転送先（…/releases/tag/v0.5.0）。プレリリースは GitHub が latest に出さない
 const LATEST_TAG = /\/releases\/tag\/v(\d+\.\d+\.\d+)$/;
 
-// GitHub に送るのはこのヘッダーだけ。使っている版は送らない
+// GitHub に送るのはこのヘッダーだけ。使っているバージョンは送らない
 const HEADERS = { 'User-Agent': 'banmen' };
 
 // 環境変数の名前は、コマンド名が bop だったとき（0.8.0 まで）の BOP_ も読む。両方あれば BANMEN_ が勝つ（install.sh と同じ）
@@ -61,7 +61,7 @@ async function latestVersion(deps: UpdateDeps, timeout: number): Promise<string>
   return version;
 }
 
-// latest は X.Y.Z の形。current はプレリリース（X.Y.Z-rc.1）のこともあり、同じ X.Y.Z の正式な版より古い
+// latest は X.Y.Z の形。current はプレリリース（X.Y.Z-rc.1）のこともあり、同じ X.Y.Z の正式なバージョンより古い
 export function isNewer(latest: string, current: string): boolean {
   const numbers = (version: string) => version.split('-')[0]!.split('.').map(Number);
   const [a, b] = [numbers(latest), numbers(current)];
@@ -72,7 +72,7 @@ export function isNewer(latest: string, current: string): boolean {
 async function update(deps: UpdateDeps): Promise<{ version: string; previous_version: string; updated: boolean }> {
   if (!deps.installed)
     throw usage('only the banmen placed by install.sh can update itself; update this one the way you installed it');
-  // install.sh と同じく、BANMEN_DOWNLOAD_URL があれば公式の Release の代わりに使う。そこの版は分からないので、比べずに入れる
+  // install.sh と同じく、BANMEN_DOWNLOAD_URL があれば公式の Release の代わりに使う。そこのバージョンは分からないので、比べずに入れる
   const mirror = settingOf(deps, 'DOWNLOAD_URL');
   let latest: string | undefined;
   if (mirror === undefined) {
@@ -80,7 +80,7 @@ async function update(deps: UpdateDeps): Promise<{ version: string; previous_ver
     if (!isNewer(latest, VERSION)) return { version: VERSION, previous_version: VERSION, updated: false };
     if (deps.interactive) deps.stderr(`Updating banmen ${VERSION} -> ${latest} ...\n`);
   }
-  // 入れる版の install.sh を使う。資産の名前や置き方が変わっても、古い banmen から上げられるようにするため
+  // 入れるバージョンの install.sh を使う。資産の名前や置き方が変わっても、古い banmen から上げられるようにするため
   const base = mirror ?? `${RELEASES}/download/v${latest}`;
   // 落としたものを走らせるので、install.sh の curl と同じく、暗号化されない http では受け取らない（転送先も）
   if (!/^(?:https|file):/.test(base)) throw usage('BANMEN_DOWNLOAD_URL must be an https or file URL');
@@ -129,7 +129,7 @@ async function noticeOf(command: string | undefined, deps: UpdateDeps): Promise<
   if (!NOTICE_COMMANDS.includes(command) || !deps.interactive || !deps.installed) return undefined;
   if (isSet(deps.env.CI) || isSet(settingOf(deps, 'NO_UPDATE_CHECK'))) return undefined;
   try {
-    // 確かめる前に控えを書く。つながらないときや、控えを書けないときに、毎回待たせないため
+    // 確かめる前にキャッシュを書く。つながらないときや、キャッシュを書けないときに、毎回待たせないため
     if (!(await deps.claimCheck())) return undefined;
     const latest = await latestVersion(deps, NOTICE_TIMEOUT_MS);
     if (!isNewer(latest, VERSION)) return undefined;
@@ -151,7 +151,7 @@ export function oldNameNotice(
   return '\nbop is now called banmen. Type "banmen" instead of "bop" (bop still works for now).\n';
 }
 
-// コマンドと並べて新しい版を確かめ、コマンドの出力の後に標準エラーへ出す。コマンドの出力と終了コードは変えない
+// コマンドと並べて新しいバージョンを確かめ、コマンドの出力の後に標準エラーへ出す。コマンドの出力と終了コードは変えない
 export async function withUpdateNotice(
   command: string | undefined,
   deps: UpdateDeps,

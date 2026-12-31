@@ -19,6 +19,8 @@ function banmen(argv: string[], env: Record<string, string>, cwd: string): Promi
         resolve({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stderr });
       },
     );
+    // 標準入力を読まないコマンドが先に終わると EPIPE になる。合否は終了コードと出力で決める
+    child.stdin!.on('error', () => {});
     child.stdin!.end('');
   });
 }

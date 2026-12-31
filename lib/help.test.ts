@@ -103,7 +103,7 @@ describe('使い方', () => {
   });
 });
 
-test('version、--version、-v、-V は版だけを出す', async () => {
+test('version、--version、-v、-V はバージョンだけを出す', async () => {
   for (const name of ['version', '--version', '-v', '-V']) {
     const result = await banmen([name], { offline: true });
     assert.deepEqual([result.code, result.stdout, result.stderr], [0, `${VERSION}\n`, '']);

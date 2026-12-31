@@ -1,4 +1,4 @@
-// リリースのワークフローが、次の Release の版を package.json に書く（コミットはしない）。使い方: node scripts/set-version.ts <版>
+// リリースのワークフローが、次の Release のバージョンを package.json に書く（コミットはしない）。使い方: node scripts/set-version.ts <バージョン>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { withVersion } from './release-files.ts';
 

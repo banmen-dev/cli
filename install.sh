@@ -3,7 +3,7 @@
 #   curl -fsSL https://github.com/banmen-dev/cli/releases/latest/download/install.sh | sh
 # 環境変数
 #   BANMEN_INSTALL_DIR   置き場所（既定は ~/.local/bin）。sudo は使わない
-#   BANMEN_VERSION       入れる版（例 0.9.0）。既定は最新の Release
+#   BANMEN_VERSION       入れるバージョン（例 0.9.0）。既定は最新の Release
 #   BANMEN_DOWNLOAD_URL  資産を落とす場所（https: か file:）。公式の Release の代わりに使う
 # 0.8.0 までのコマンド名は bop。bop update が BOP_INSTALL_DIR と BOP_VERSION を渡してこのスクリプトを走らせるので、BOP_ の名前も読み続ける
 #
@@ -131,7 +131,7 @@ main() {
   printf 'installed banmen %s at %s\n' "$version" "$dir/banmen"
 
   # 前の名前の bop があれば banmen へのリンクに替え、bop と打つ人、スクリプト、bop mcp の登録を止めない。
-  # 名前が同じだけの別の道具には触れない（この CLI のバイナリは、どの版も BANMEN_TOKEN の文字列を含む）
+  # 名前が同じだけの別の道具には触れない（この CLI のバイナリは、どのバージョンも BANMEN_TOKEN の文字列を含む）
   if [ -f "$dir/bop" ] && [ "$(readlink "$dir/bop" || true)" != banmen ] && LC_ALL=C grep -q BANMEN_TOKEN "$dir/bop"; then
     ln -sf banmen "$dir/bop" || fail "banmen was installed, but ${dir}/bop could not be replaced"
     printf 'bop is now called banmen. The name bop keeps working as a link to it\n'

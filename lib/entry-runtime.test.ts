@@ -83,6 +83,8 @@ function banmen(argv: string[], env: Record<string, string>, cwd: string) {
         resolve({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr });
       },
     );
+    // 標準入力を読まないコマンドが先に終わると EPIPE になる。合否は終了コードと出力で決める
+    child.stdin!.on('error', () => {});
     child.stdin!.end('');
   });
 }
@@ -243,7 +245,7 @@ describe('ほかの道具とつないだとき', () => {
   });
 });
 
-describe('操作の一覧の控えの置き場所', () => {
+describe('操作の一覧のキャッシュの置き場所', () => {
   for (const [label, xdg, expected] of [
     ['XDG_CACHE_HOME が無ければ HOME の .cache', undefined, ['home', '.cache']],
     ['相対パスの XDG_CACHE_HOME は使わない', 'relative', ['home', '.cache']],

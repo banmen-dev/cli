@@ -31,6 +31,8 @@ function run(args: string[], env: Record<string, string>, input: string[]) {
       rmSync(home, { recursive: true, force: true });
       resolve({ code, stdout, stderr });
     });
+    // 接続先の誤りなどで先に終わると EPIPE になる。合否は終了コードと出力で決める
+    child.stdin.on('error', () => {});
     // 入力を書き終えたら標準入力を閉じる（クライアントの終了と同じ）
     child.stdin.end(input.map((line) => line + '\n').join(''));
   });

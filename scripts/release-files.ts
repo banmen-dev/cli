@@ -20,7 +20,7 @@ export const COMPILE_FLAGS = [
 ] as const;
 
 // bun build の metafile の inputs から、バンドルに入ったパッケージの根のディレクトリを出す。
-// pnpm の node_modules/.pnpm/<名前>@<版>/node_modules/<名前>/ の形も、最後の node_modules から名前を読む
+// pnpm の node_modules/.pnpm/<名前>@<バージョン>/node_modules/<名前>/ の形も、最後の node_modules から名前を読む
 export function packageRootsOf(inputs: readonly string[]): string[] {
   const roots = new Set<string>();
   for (const input of inputs) {
@@ -38,7 +38,7 @@ function embedded(text: string): string {
 }
 
 // Bun が静的に結合する LGPL-2 の JavaScriptCore（と WebKit）を、利用者が差し替えて banmen を作り直せるようにする案内。
-// WebKit は版を書かず Bun のソースの指定を指す（Bun を上げても古くならない）
+// WebKit はバージョンを書かず Bun のソースの指定を指す（Bun を上げても古くならない）
 function relinkGuide(cliVersion: string, bunVersion: string): string {
   return [
     '## JavaScriptCore と WebKit を差し替えて作り直す',
@@ -90,7 +90,7 @@ export function checksumsOf(files: readonly { name: string; bytes: Uint8Array }[
   );
 }
 
-// package.json の中身の version を、次の Release の版に替える。形は release-drafter が出す X.Y.Z か X.Y.Z-rc.N だけを受ける
+// package.json の中身の version を、次の Release のバージョンに替える。形は release-drafter が出す X.Y.Z か X.Y.Z-rc.N だけを受ける
 export function withVersion(packageJson: string, version: string): string {
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/.test(version)) throw new Error(`版の形が違う: ${version}`);
   return JSON.stringify({ ...(JSON.parse(packageJson) as object), version }, null, 2) + '\n';
