@@ -10,6 +10,7 @@ import {
   catalogFor,
   connectionOf,
   prepareCall,
+  loginHint,
   reportOf,
   splitOption,
   usage,
@@ -469,6 +470,8 @@ Other commands:
   banmen help --all         List every operation of the server
   banmen call <operation>   Call any operation, always in JSON
   banmen ops [<operation>]  Show the operations and their schemas in JSON
+  banmen login              Log in with your browser
+  banmen logout             Log out and revoke the token
   banmen config             Set the token, team, and space
   banmen update             Install the newest version of banmen
   banmen uninstall          Delete banmen and its cache
@@ -575,7 +578,7 @@ const isUncertain = (error: unknown): boolean =>
     : error instanceof CliError && ['connection_failed', 'invalid_response'].includes(error.code);
 
 // 人に見せる誤り。code は JSON と同じものを括弧に入れる
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   if (error instanceof ApiCliError) {
     const { status, error: detail, cf_ray } = JSON.parse(error.output) as Json;
     const { code, message, details } = objectOf(detail) ?? {};
@@ -615,6 +618,7 @@ export async function shortCommand(name: string, args: readonly string[], given:
     const json = flags.includes('--json');
     const report = reportOf(error);
     deps.stderr((json ? report.text : errorText(error)) + '\n');
+    if (!json && loginHint(error, deps) !== undefined) deps.stderr('Run "banmen login" to log in again.\n');
     if (!json && typeof error === 'object' && error !== null && maybeSaved.has(error))
       deps.stderr('The change may have been saved. Check before you run this again.\n');
     return report.exitCode;

@@ -1,6 +1,6 @@
 # banmen
 
-Banmen を API トークンで操作する CLI（`banmen`）と MCP のサーバー（`banmen mcp`）。使い方と決まりは `README.md` に書く。
+Banmen を操作する CLI（`banmen`）と MCP のサーバー（`banmen mcp`）。使い方と決まりは `README.md` に書く。
 
 ## コマンド
 
@@ -38,11 +38,12 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` のバ�
 
 - `main` に直接コミットも push もしない。変更は PR を通し、CI を通す
 - 出力、終了コード、URL とトークンの扱いを変えるときは、同じ PR で `README.md` も直す
-- `package.json` の `exports` に出す3つ（`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）と、そこから取り込む `lib/help.ts`、`lib/short.ts`、`lib/short-write.ts`、`lib/view.ts` は、Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
+- `package.json` の `exports` に出す4つ（`lib/login.ts`、`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts`）と、そこから取り込む `lib/help.ts`、`lib/short.ts`、`lib/short-write.ts`、`lib/view.ts` は、Banmen のサーバーのテストが Workers の実行環境から引くので、node の組み込みを直に import しない。MCP の SDK を import するのは `lib/mcp-server.ts` だけ
 - 短いコマンド（`lib/short.ts`、書くものは `lib/short-write.ts`）は、呼ぶ操作の名前と応答の項目を持つ。`--json` は操作の応答をそのまま出し、形を作り替えない。サーバーから来た文を端末に出すときは `lib/view.ts` を通す（制御文字を取り除く）
 - コマンドとオプションを足すときは `--help` の文も直す（短いコマンドは `ShortCommand` の `options`、ほかは `lib/help.ts` の `PAGES`）
 - 端末に新しくファイルを置くときは、`banmen uninstall` でも消す（キャッシュは `banmen.ts` の `caches` に足す）。トークンの入った設定は `--purge` のときだけ消す
-- どの出力にもトークンと設定の中身を出さない。誤りの message に URL やトークンを入れない
+- `banmen login` の `127.0.0.1` の待ち受けは、`state` が自分の依頼と同じ返事だけを受ける。ログインで得たトークンには設定に `login` の印を付け、`banmen logout` は印のあるトークンだけをサーバーで取り消す。`token` を書き換えるコードは、印も消すか書き直す
+- どの出力にもトークン、ログインのコード、設定の中身を出さない。誤りの message に URL やトークンを入れない
 - 配布済みの `banmen update`（0.8.0 までは `bop update`）は、`releases/latest` の転送先（`/releases/tag/v<バージョン>`）でバージョンを知り、そのバージョンの `install.sh` を `sh -c` で走らせる。渡すのは `BANMEN_INSTALL_DIR` と `BANMEN_VERSION` だけ（0.8.0 までは `BOP_INSTALL_DIR` と `BOP_VERSION`）。0.8.0 までのバージョンは、終わった後に同じ場所の `bop` の `--version` を読む。タグの形、資産の `install.sh` の名前、この環境変数の意味、`bop` を `banmen` へのリンクに替えること、失敗したら前の `banmen` を残すことを変えると、古い `banmen` が更新できなくなる
 - バージョンは `package.json` の `version` の1か所から読む（`lib/version.ts` が JSON の import で読む）。値はリリースのワークフローだけが書き、PR では変えない。`banmen update` の「もう最新」のテストは、正式なバージョンが書いてあるときだけ走る（リリースのワークフロー）
 - PR のタイトルは `feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`test:`、`ci:` のどれかで始める。次のバージョンとノートの分類が決まる

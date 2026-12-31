@@ -40,7 +40,7 @@ export function pageText({ summary, usage, options = [], notes = [] }: HelpPage)
 
 const SPACE_ID_OPTION: HelpEntry = ['--space <id>', 'Use this space instead of the default'];
 
-// main.ts の main と、banmen.ts が直に走らせる update、uninstall、mcp の使い方
+// main.ts の main と、banmen.ts が直に走らせる login、logout、update、uninstall、mcp の使い方
 export const PAGES: Readonly<Record<string, HelpPage>> = {
   ops: {
     summary: 'Show the operations of the server and their schemas in JSON',
@@ -78,6 +78,22 @@ export const PAGES: Readonly<Record<string, HelpPage>> = {
       ])}`,
       'BANMEN_TOKEN, BANMEN_TEAM, BANMEN_SPACE, BANMEN_URL, and BANMEN_PROFILE\noverride the config file. These commands show and change only the file.',
     ],
+  },
+  login: {
+    summary: 'Log in with your browser and save an API token to the config file',
+    usage: ['banmen login'],
+    options: [
+      ['--no-browser', 'Show the page to open in any browser, and paste the code from it'],
+      ['--profile <name>', 'Save the token to this profile, and create it if needed'],
+      ['--json', 'Print the result as JSON'],
+    ],
+    notes: ['The token expires after 90 days. Run this again to get a new one.'],
+  },
+  logout: {
+    summary: 'Revoke the token from banmen login and delete it from the config file',
+    usage: ['banmen logout'],
+    options: [PROFILE_OPTION, ['--json', 'Print the result as JSON']],
+    notes: ['A token set with "banmen config set token" is only deleted here. It is not revoked.'],
   },
   update: {
     summary: 'Install the newest version of banmen',
