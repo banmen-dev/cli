@@ -4,6 +4,15 @@
 // 端末のときだけ渡す。パイプやファイルでは undefined で、題名を切らず、色も付けない
 export type Terminal = { columns: number; color: boolean };
 
+export const terminalOf = (
+  stdout: { isTTY?: boolean; columns?: number },
+  env: Record<string, string | undefined>,
+): Terminal | undefined =>
+  stdout.isTTY
+    ? // https://no-color.org: 空でない NO_COLOR があれば色を付けない
+      { columns: stdout.columns || 80, color: !env.NO_COLOR && env.TERM !== 'dumb' }
+    : undefined;
+
 type Color = 'red' | 'dim';
 export type Cell = string | { text: string; color?: Color };
 
@@ -13,9 +22,9 @@ const ELLIPSIS = '...';
 // 狭い端末でも、右端の列はこれより短く切らない
 const MIN_LAST_WIDTH = 20;
 
-// 制御文字（改行、タブ、ESC）と、文字の向きを変える文字
-const CONTROL = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu;
-const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n\t]+|[\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu;
+// 制御文字（改行、タブ、ESC）と、行を分ける文字と、文字の向きを変える文字
+const CONTROL = /[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]+/gu;
+const CONTROL_EXCEPT_NEWLINE = /[^\P{Cc}\n\t]+|[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]+/gu;
 
 // 端末で2桁を使う文字（漢字、かな、ハングル、全角の記号）と絵文字。罫線や丸数字のように端末の設定で幅が変わる文字は1桁と数える
 const WIDE =
@@ -25,7 +34,10 @@ const ZERO_WIDTH = /^[\p{Mn}\p{Me}\u200b-\u200d\u2060\ufeff]+$/u;
 
 const segmenter = new Intl.Segmenter('ja', { granularity: 'grapheme' });
 const graphemesOf = (text: string) => [...segmenter.segment(text)].map((part) => part.segment);
-const graphemeWidth = (grapheme: string) => (ZERO_WIDTH.test(grapheme) ? 0 : WIDE.test(grapheme) ? 2 : 1);
+// 半角カナの濁点と半濁点は前の字と1文字にまとまるが、端末では1桁を使う
+const halfwidthMarks = (grapheme: string) => grapheme.slice(1).match(/[\uff9e\uff9f]/g)?.length ?? 0;
+const graphemeWidth = (grapheme: string) =>
+  ZERO_WIDTH.test(grapheme) ? 0 : (WIDE.test(grapheme) ? 2 : 1) + halfwidthMarks(grapheme);
 
 export const widthOf = (text: string): number =>
   graphemesOf(text).reduce((total, grapheme) => total + graphemeWidth(grapheme), 0);

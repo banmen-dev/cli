@@ -255,6 +255,45 @@ describe('bop list', () => {
     }
   });
 
+  test('UUID のスペースでも、操作の一覧は1回だけ取る', async () => {
+    for (const args of [['--space', SPACE], []]) {
+      const result = await bop(['list', ...args], { replies, profile: { space: SPACE } });
+      assert.deepEqual([result.code, result.lists(), result.calls.length], [0, 1, 2]);
+    }
+  });
+
+  test('空のスペースの設定は、無いのと同じ', async () => {
+    assert.equal((await bop(['list'], { replies, profile: { space: '' } })).code, 0);
+  });
+
+  test('チームのスペースを読めなかったときと、上限で読まれなかったときは、入っていないと言わない', async () => {
+    const none = { teams: [], omitted_teams: 0, failed_teams: [] };
+    for (const [spaces, code, message] of [
+      [{ ...none, failed_teams: [{ slug: 'aoba', name: 'あおば', kind: 'team' }] }, 1, /could not read/],
+      [{ ...none, omitted_teams: 2 }, 2, /UUID/],
+      [none, 2, /do not belong/],
+    ] as const) {
+      const result = await bop(['list'], { replies: { ...replies, 'my-spaces': spaces } });
+      assert.equal(result.code, code);
+      assert.match(result.stderr, message);
+    }
+  });
+
+  test('スペースの名前にある端末を操作する文字も取り除く', async () => {
+    const two = mySpaces([
+      { id: SPACE, space_slug: 'a\u001b[2J' },
+      { id: OTHER_SPACE, space_slug: 'b' },
+    ]);
+    const result = await bop(['list'], { replies: { ...replies, 'my-spaces': two } });
+    assert.ok(!result.stderr.includes('\u001b'));
+  });
+
+  test('--team me は、個人用か旧共有チームかを選ばせて何も送らない', async () => {
+    const result = await bop(['list', '--team', 'me'], { replies });
+    assert.deepEqual([result.code, result.calls], [2, []]);
+    assert.match(result.stderr, /--team \/me .* --team ~me/);
+  });
+
   test('個人用は --team /me で、自分のスペースを選ぶ', async () => {
     const personal = {
       teams: [
@@ -297,6 +336,14 @@ describe('bop search', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  test('--space を渡したときだけ、そのスペースに絞る', async () => {
+    const replies = { 'my-spaces': ONE_SPACE, 'issue-search': { issues: [], next: null } };
+    const narrowed = await bop(['search', 'x', '--space', 'main'], { replies });
+    assert.deepEqual(narrowed.calls.at(-1)?.body, { query: 'x', space_ids: [SPACE] });
+    const all = await bop(['search', 'x'], { replies, profile: { space: SPACE } });
+    assert.deepEqual(all.calls.at(-1)?.body, { query: 'x' });
   });
 
   test('続きがあることは標準エラーで知らせる', async () => {
@@ -399,6 +446,31 @@ describe('bop show', () => {
     assert.doesNotMatch(epic.stdout, /Points/);
   });
 
+  test('ミーティングは担当と期日の代わりに、日時と参加者を出す', async () => {
+    const result = await bop(['show', 'MAIN-13'], {
+      replies: {
+        ...replies,
+        'issue-search': { issues: [hit({ kind: 'story', issue_type: 'meeting' })], next: null },
+        'story-get': {
+          story: {
+            title: '定例',
+            issue_type: 'meeting',
+            meeting: {
+              scheduled_on: '2027-01-05',
+              start_minute: 570,
+              end_minute: 1440,
+              participants: [{ name: 'ハルカ' }, { name: 'ミナト' }],
+            },
+          },
+          column_id: 'c1',
+          completed_at: null,
+        },
+      },
+    });
+    assert.match(result.stdout, /When: +2027-01-05 09:30-24:00\n +Participants: +ハルカ, ミナト\n/);
+    assert.doesNotMatch(result.stdout, /Assignee|Due|Points/);
+  });
+
   test('無い課題 ID は not_found で 1、形の違う課題 ID は送らずに 2', async () => {
     const missing = await bop(['show', 'MAIN-9'], { replies });
     assert.deepEqual([missing.code, missing.stdout], [1, '']);
@@ -467,6 +539,28 @@ describe('誤り', () => {
     assert.equal(result.stderr, 'Error: the server returned an error (status 502)\n');
   });
 
+  test('誤りの文からも、端末を操作する文字を取り除く', async () => {
+    const reply = { status: 400, body: { error: { code: 'x\u009b', message: '\u001b]0;題\u0007\n' } } };
+    const { stderr } = await bop(['today'], { replies: { today: reply } });
+    // eslint-disable-next-line no-control-regex
+    assert.doesNotMatch(stderr.trimEnd(), /[\u0000-\u001f\u007f-\u009f]/);
+  });
+
+  test('= でつないだ値は受けず、値を出さない', async () => {
+    const secret = await bop(['today', `--token=${TOKEN}`]);
+    assert.equal(secret.stderr, 'Error: unknown option --token (usage: bop today) (usage)\n');
+    assert.match((await bop(['list', '--type=bug'])).stderr, /put a space, not "=", after --type/);
+  });
+
+  test('全部のスペースを見るコマンドは --space を断り、設定の既定のスペースは無視する', async () => {
+    for (const args of [['today'], ['show', 'MAIN-1']]) {
+      const result = await bop([...args, '--space', 'main']);
+      assert.deepEqual([result.code, result.calls], [2, []]);
+    }
+    const kept = await bop(['today'], { replies: { today: { tasks: [] } }, profile: { space: SPACE } });
+    assert.equal(kept.code, 0);
+  });
+
   test('つながらないときは 3', async () => {
     const human = await bop(['today'], { throws: true });
     assert.deepEqual([human.code, human.stderr], [3, 'Error: fetch failed (connection_failed)\n']);
@@ -496,8 +590,8 @@ describe('誤り', () => {
 describe('bop help', () => {
   test('help、--help、-h は同じ一覧を出し、設定を読まず、何も送らない', async () => {
     const outputs = [];
-    for (const name of ['help', '--help', '-h']) {
-      const result = await bop([name], { throws: true, profile: { token: undefined } });
+    for (const args of [['help'], ['--help'], ['-h'], ['help', '--help'], ['help', '-h']]) {
+      const result = await bop(args, { throws: true, profile: { token: undefined } });
       assert.deepEqual([result.code, result.stderr, result.calls], [0, '', []]);
       outputs.push(result.stdout);
     }
@@ -518,6 +612,7 @@ describe('bop help', () => {
   test('コマンドの --help は使い方だけを出し、何も送らない', async () => {
     const result = await bop(['list', '--mine', '--help'], { throws: true });
     assert.deepEqual([result.code, result.stderr], [0, '']);
+    assert.equal((await bop(['list', '-h'], { throws: true })).stdout, result.stdout);
     assert.match(result.stdout, /Usage: bop list \[--mine\]/);
   });
 });

@@ -2,6 +2,7 @@
 // 呼ぶ操作の名前はここに持つ。サーバーに増えた操作は、これまでどおり bop call で使える。
 // node の組み込みは import しない（main.ts から Banmen の Workers のテストに入るため）
 import {
+  AMBIGUOUS_TEAM,
   ApiCliError,
   CliError,
   callOperation,
@@ -28,6 +29,8 @@ type ShortCommand = {
   // --json、--team、--space、--profile のほかに受けるオプション
   values?: readonly string[];
   flags?: readonly string[];
+  // 入っている全部のスペースを見るので、--space を黙って無視せずに断る（設定と環境変数の既定は使わないだけ）
+  everySpace?: true;
   run(context: Context): Promise<void>;
 };
 
@@ -73,7 +76,10 @@ function parse(args: readonly string[], command: ShortCommand): Parsed {
       parsed.positional.push(arg);
       continue;
     }
-    const name = arg.slice(2);
+    // = の後ろは出さない（トークンを渡されることがある）
+    const [name, ...assigned] = arg.slice(2).split('=') as [string, ...string[]];
+    if (assigned.length > 0 && [...valueNames, ...flagNames].includes(name))
+      throw usage(`put a space, not "=", after --${name} (usage: ${command.usage})`);
     if (parsed.values.has(name) || parsed.flags.has(name)) throw usage(`--${name} is given more than once`);
     if (flagNames.includes(name)) parsed.flags.add(name);
     else if (valueNames.includes(name)) {
@@ -82,6 +88,8 @@ function parse(args: readonly string[], command: ShortCommand): Parsed {
       parsed.values.set(name, value);
     } else throw usage(`unknown option --${cleanLine(name)} (usage: ${command.usage})`);
   }
+  if (command.everySpace && parsed.values.has('space'))
+    throw usage('this command looks in all your spaces and does not take --space');
   return parsed;
 }
 
@@ -118,11 +126,19 @@ const isSame = (rows: Cell[][], at: number) => new Set(rows.map((row) => row[at]
 // スペースが要るコマンドの対象。UUID のほかに、画面の URL と同じ短い名前でも指せる。入っているスペースが1つなら省ける
 async function spaceIdOf(context: Context): Promise<string> {
   const { connection } = context;
-  const wanted = connection.space;
+  // 空の値は未設定と同じ
+  const wanted = connection.space || undefined;
   if (wanted !== undefined && UUID.test(wanted)) return wanted;
   if (!connection.team) throw usage(TEAM_REQUIRED);
+  if (connection.team === 'me') throw usage(AMBIGUOUS_TEAM);
   const slug = connection.team === '/me' ? 'me' : connection.team;
-  const row = listOf(await context.call('my-spaces'), 'teams').find((item) => objectOf(item.team)?.slug === slug);
+  const body = await context.call('my-spaces');
+  const row = listOf(body, 'teams').find((item) => objectOf(item.team)?.slug === slug);
+  // my-spaces は読めなかったチームと、上限を超えて読まなかったチームを別に返す。「入っていない」と言わない
+  if (row === undefined && listOf(body, 'failed_teams').some((team) => team.slug === slug))
+    throw new CliError('invalid_response', 'the server could not read the spaces of this team (try again)');
+  if (row === undefined && typeof body.omitted_teams === 'number' && body.omitted_teams > 0)
+    throw usage('cannot look up the spaces of this team (give the UUID of the space with --space)');
   const spaces = row === undefined ? [] : listOf(row, 'spaces');
   const names = spaces.map((space) => textOf(space.space_slug) ?? String(space.id));
   const found =
@@ -172,6 +188,7 @@ const today: ShortCommand = {
   usage: 'bop today',
   summary: 'Show what you have to do today',
   operations: ['today'],
+  everySpace: true,
   async run(context) {
     only(context, 0, today);
     const body = await context.call('today');
@@ -255,13 +272,15 @@ const list: ShortCommand = {
 };
 
 const search: ShortCommand = {
-  usage: 'bop search <words>',
+  usage: 'bop search <words> [--space <name>]',
   summary: 'Search issues by title or key in all your spaces',
-  operations: ['issue-search'],
+  operations: ['issue-search', 'my-spaces'],
   async run(context) {
     const query = context.positional.join(' ').trim();
     if (query === '') throw usage(`usage: ${search.usage}`);
-    const body = await context.call('issue-search', { query });
+    // 設定の既定のスペースでは絞らない
+    const scope = context.values.has('space') ? { space_ids: [await spaceIdOf(context)] } : {};
+    const body = await context.call('issue-search', { query, ...scope });
     if (context.json) return context.printJson(body);
     const issues = listOf(body, 'issues');
     if (issues.length === 0) return context.print('No issues.');
@@ -281,12 +300,19 @@ const search: ShortCommand = {
   },
 };
 
+// ミーティングの日時（分は 0 時から数えた数。終わりは 1440 まで）
+const timeOf = (minute: unknown) =>
+  typeof minute === 'number'
+    ? [Math.floor(minute / 60), minute % 60].map((part) => String(part).padStart(2, '0')).join(':')
+    : '-';
+
 const DETAIL = { epic: 'epic-get', story: 'story-get', subtask: 'subtask-detail' } as const;
 
 const show: ShortCommand = {
   usage: 'bop show <key>',
   summary: 'Show one issue, for example bop show MAIN-13',
   operations: ['issue-search', 'column-list', ...Object.values(DETAIL)],
+  everySpace: true,
   async run(context) {
     const [key] = only(context, 1, show);
     const found = await issueOf(context, key!);
@@ -305,10 +331,25 @@ const show: ShortCommand = {
     const entries: [string, Cell][] = [
       ['Type', found.kind === 'story' ? (textOf(issue.issue_type) ?? 'story') : found.kind],
       ['Status', names.get(body.column_id ?? objectOf(body.column)?.id) ?? (completed ? 'Done' : '-')],
-      ['Assignee', nameOf(issue.assignee ?? body.assignee)],
-      ['Due', dueCell(issue.due_on, textOf(body.today) ?? dateOf(new Date()), completed, true)],
     ];
-    if (found.kind !== 'epic') entries.push(['Points', typeof issue.points === 'number' ? String(issue.points) : '-']);
+    // ミーティングは担当と期日の代わりに、日時と参加者を持つ
+    const meeting = objectOf(issue.meeting);
+    if (meeting !== undefined) {
+      const names = listOf(meeting, 'participants').map(nameOf).join(', ');
+      entries.push(
+        [
+          'When',
+          `${textOf(meeting.scheduled_on) ?? '-'} ${timeOf(meeting.start_minute)}-${timeOf(meeting.end_minute)}`,
+        ],
+        ['Participants', names === '' ? '-' : names],
+      );
+    } else
+      entries.push(
+        ['Assignee', nameOf(issue.assignee ?? body.assignee)],
+        ['Due', dueCell(issue.due_on, textOf(body.today) ?? dateOf(new Date()), completed, true)],
+      );
+    if (found.kind !== 'epic' && meeting === undefined)
+      entries.push(['Points', typeof issue.points === 'number' ? String(issue.points) : '-']);
     if (isJson(parent)) entries.push(['Parent', `${textOf(parent.issue_key) ?? '-'}  ${textOf(parent.title) ?? ''}`]);
     if (typeof children?.stories === 'number') entries.push(['Issues', String(children.stories)]);
     if (typeof children?.subtasks === 'number') {
@@ -337,6 +378,7 @@ const HELP_TAIL = `Options for the commands above:
   --json                 Print the response of the server as JSON
   --team, --space, --profile
                          Choose where to look instead of the defaults
+                         (--space is for list and search)
 
 Other commands:
   bop help --all         List every operation of the server
@@ -396,7 +438,7 @@ function selectOperations(names: readonly string[], catalog: readonly CallableOp
 async function runCommand(command: ShortCommand, args: readonly string[], deps: CliDeps): Promise<void> {
   const parsed = parse(args, command);
   const connection = await connectionOf(optionsOf(parsed), deps);
-  let selected: Awaited<ReturnType<typeof load>> | undefined;
+  let loading: ReturnType<typeof load> | undefined;
   const load = () => prepareCall(deps, connection, (catalog) => selectOperations(command.operations, catalog));
   await command.run({
     ...parsed,
@@ -404,8 +446,8 @@ async function runCommand(command: ShortCommand, args: readonly string[], deps: 
     connection,
     json: parsed.flags.has('json'),
     async call(name, input = {}) {
-      // 一覧は、引数を確かめた後の最初の呼び出しで1回だけ読む
-      selected ??= await load();
+      // 一覧は、引数を確かめた後の最初の呼び出しで1回だけ読む。並べて呼んだときも同じ読み込みを待つ
+      const selected = await (loading ??= load());
       const operation = selected.prepared.get(name)!;
       if (operation.scope !== 'outside' && !connection.team) throw usage(TEAM_REQUIRED);
       const body = await callOperation(deps, connection, operation, { ...input }, selected.catalogVersion);
@@ -440,9 +482,10 @@ export async function shortCommand(name: string, args: readonly string[], deps: 
   const end = args.indexOf('--');
   const flags = end === -1 ? args : args.slice(0, end);
   try {
-    if (name !== 'help' && flags.includes('--help')) {
-      const command = COMMANDS.get(name)!;
-      deps.stdout(`${command.summary}\n\nUsage: ${command.usage} [--json]\n`);
+    if (flags.includes('--help') || flags.includes('-h')) {
+      const command = COMMANDS.get(name);
+      if (command === undefined) deps.stdout(helpText() + '\n');
+      else deps.stdout(`${command.summary}\n\nUsage: ${command.usage} [--json]\n`);
     } else if (name === 'help') await helpCommand(args, deps);
     else await runCommand(COMMANDS.get(name)!, args, deps);
     return 0;

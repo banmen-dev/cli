@@ -6,6 +6,7 @@ import { fileConfigStore } from './lib/config-file.ts';
 import { CliError, main, reportOf, type CliDeps } from './lib/main.ts';
 import { claimCheck, installedBop } from './lib/update-files.ts';
 import { runUpdate, withUpdateNotice, type UpdateDeps } from './lib/update.ts';
+import { terminalOf } from './lib/view.ts';
 
 // 単体バイナリの中の Bun は、BUN_CONFIG_VERBOSE_FETCH があると要求のヘッダー（Authorization のトークン）を標準エラーに出す。
 // Bun が起動の時点で読むので、ここで変数を消しても止まらない。付いていたら何も読まず送らずに止める（Node で動かすときも同じにする）
@@ -55,13 +56,7 @@ const deps: CliDeps = {
   config,
   notice: embeddedNotice,
   catalogStore: fileCatalogStore(`${cacheHome}/banmen/operations`),
-  terminal: process.stdout.isTTY
-    ? {
-        columns: process.stdout.columns || 80,
-        // https://no-color.org: 空でない NO_COLOR があれば色を付けない
-        color: !process.env.NO_COLOR && process.env.TERM !== 'dumb',
-      }
-    : undefined,
+  terminal: terminalOf(process.stdout, process.env),
 };
 const updateDeps: UpdateDeps = {
   fetch,

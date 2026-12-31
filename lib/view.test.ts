@@ -1,7 +1,7 @@
 // 表と文の組み方。日本語の幅、端末の幅で切る所、色、端末を操作する文字の扱い
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { cleanBlock, cleanLine, cut, fields, table, widthOf, type Terminal } from './view.ts';
+import { cleanBlock, cleanLine, cut, fields, table, terminalOf, widthOf, type Terminal } from './view.ts';
 
 const plain = (columns: number): Terminal => ({ columns, color: false });
 
@@ -12,6 +12,8 @@ describe('widthOf', () => {
     ['作業中', 6],
     ['ﾊﾙｶ', 3],
     ['ハルカ', 6],
+    ['ﾊﾞﾊﾟ', 4],
+    ['ﾞ', 1],
     ['Ａ１', 4],
     ['が', 2],
     // 濁点を結合文字で書いた「が」も1文字
@@ -102,4 +104,13 @@ test('fields は名前の幅をそろえる', () => {
 test('cleanBlock は改行とタブを残し、ほかの制御文字を取り除く。cleanLine はどれも空白にする', () => {
   assert.equal(cleanBlock('- 一\r\n\t- 二\u001b[2J\u202e\n\n'), '- 一\n\t- 二 [2J');
   assert.equal(cleanLine('一\n二\t三'), '一 二 三');
+  for (const clean of [cleanLine, cleanBlock]) assert.equal(clean('一\u061c二\u2028三\u2029四'), '一 二 三 四');
+});
+
+test('terminalOf は端末のときだけ幅と色を返し、NO_COLOR と TERM=dumb で色を止める', () => {
+  assert.equal(terminalOf({ columns: 100 }, {}), undefined);
+  assert.deepEqual(terminalOf({ isTTY: true, columns: 100 }, {}), { columns: 100, color: true });
+  assert.deepEqual(terminalOf({ isTTY: true }, { NO_COLOR: '' }), { columns: 80, color: true });
+  for (const env of [{ NO_COLOR: '1' }, { TERM: 'dumb' }])
+    assert.deepEqual(terminalOf({ isTTY: true }, env), { columns: 80, color: false });
 });

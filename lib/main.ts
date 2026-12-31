@@ -402,6 +402,7 @@ async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
   return 0;
 }
 
+export const AMBIGUOUS_TEAM = 'use --team /me for personal or --team ~me for the former shared team';
 const PAIR_MESSAGE = 'set both BANMEN_URL and BANMEN_TOKEN';
 const ENV_TOKEN_ONLY_MESSAGE =
   'the selected profile has a url or token, so BANMEN_TOKEN cannot be used alone (set BANMEN_URL and BANMEN_TOKEN together)';
@@ -545,7 +546,7 @@ export async function callOperation(
   }
   const team = operation.scope === 'outside' ? undefined : connection.team;
   // 退会や停止で以前の共有チームが一覧から消えても、旧設定の me を個人用へ向けない。
-  if (team === 'me') throw usage('use --team /me for personal or --team ~me for the former shared team');
+  if (team === 'me') throw usage(AMBIGUOUS_TEAM);
   const personal = team === '/me';
   const userId = personal ? await personalUserId(deps, connection) : undefined;
   const path =
