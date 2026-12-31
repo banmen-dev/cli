@@ -1,6 +1,8 @@
 // bop コマンドの本体。終了コードを返す。node の組み込みは import しない（Banmen の Workers のテストから本物の app の fetch を渡して呼ぶため）。
 // 操作の定義は持たず、一覧は API から取る
+import { SHORT_COMMANDS, shortCommand } from './short.ts';
 import { VERSION } from './version.ts';
+import type { Terminal } from './view.ts';
 
 export type Profile = { url?: string; token?: string; team?: string; space?: string };
 
@@ -31,22 +33,28 @@ export type CliDeps = {
   notice?: () => Promise<string | undefined>;
   // 無ければ一覧を覚えず、呼ぶたびに取る（Banmen のサーバーのテストが組む deps には無くてよい）
   catalogStore?: CatalogStore;
+  // 標準出力が端末のときの幅と、色を付けるか。無ければ、短いコマンドの表を切らず、色も付けない
+  terminal?: Terminal;
 };
 
 // 終了コード: API のエラー、応答の誤り、更新の失敗は 1、使い方の誤りは 2、fetch が投げたときは 3
 export async function main(argv: string[], deps: CliDeps): Promise<number> {
   try {
-    const command = argv[0];
+    const command = argv[0] === '--help' || argv[0] === '-h' ? 'help' : argv[0];
     if (command === '--version' || command === '-v') {
       if (argv.length !== 1) throw usage(`unexpected extra arguments after ${command}`);
       deps.stdout(VERSION + '\n');
       return 0;
     }
+    if (command !== undefined && SHORT_COMMANDS.includes(command))
+      return await shortCommand(command, argv.slice(1), deps);
     if (command === 'licenses') return await licensesCommand(argv.slice(1), deps);
     if (command === 'config') return await configCommand(argv.slice(1), deps);
     if (command === 'ops') return await opsCommand(argv.slice(1), deps);
     if (command === 'call') return await callCommand(argv.slice(1), deps);
-    throw usage('the command must be one of ops, call, config, update, mcp, licenses, --version, -v');
+    throw usage(
+      `the command must be one of ${SHORT_COMMANDS.join(', ')}, ops, call, config, update, mcp, licenses, --version, -v`,
+    );
   } catch (error) {
     const report = reportOf(error);
     deps.stderr(report.text + '\n');
@@ -90,7 +98,7 @@ export type JsonSchema = {
   enum?: unknown[];
 };
 
-export type CliErrorCode = 'usage' | 'connection_failed' | 'invalid_response' | 'update_failed';
+export type CliErrorCode = 'usage' | 'connection_failed' | 'invalid_response' | 'not_found' | 'update_failed';
 export class CliError extends Error {
   readonly code: CliErrorCode;
   constructor(code: CliErrorCode, message: string) {
@@ -255,6 +263,11 @@ function optionsOf(args: string[]): { positional: string[]; options: Options } {
   return { positional, options };
 }
 
+// ops と call はいつも JSON を出す。短いコマンドと同じ --json を付けても通す。
+// 値を取るオプションの直後のものは取り除かず、optionsOf に「値が無い」の誤りとして渡す
+const withoutJsonFlag = (args: string[]) =>
+  args.filter((arg, index) => arg !== '--json' || (args[index - 1]?.startsWith('--') ?? false));
+
 async function jsonOf(response: Response): Promise<unknown> {
   try {
     return await response.json();
@@ -378,7 +391,7 @@ async function licensesCommand(args: string[], deps: CliDeps): Promise<number> {
 }
 
 async function opsCommand(args: string[], deps: CliDeps): Promise<number> {
-  const { positional, options } = optionsOf(args);
+  const { positional, options } = optionsOf(withoutJsonFlag(args));
   if (positional.length > 1) throw usage('ops takes at most one operation name');
   if (options.extra.length > 0) throw usage('unexpected extra arguments for ops');
   const connection = await connectionOf(options, deps);
@@ -459,7 +472,7 @@ function parseInput(text: string | undefined): Record<string, unknown> {
 }
 
 async function callCommand(args: string[], deps: CliDeps): Promise<number> {
-  const { positional, options } = optionsOf(args);
+  const { positional, options } = optionsOf(withoutJsonFlag(args));
   const name = positional.shift();
   if (!name || positional.length > 1) throw usage('call needs an operation name and at most one JSON argument');
   const keys = options.extra.filter((_, index) => index % 2 === 0);

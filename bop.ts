@@ -55,6 +55,13 @@ const deps: CliDeps = {
   config,
   notice: embeddedNotice,
   catalogStore: fileCatalogStore(`${cacheHome}/banmen/operations`),
+  terminal: process.stdout.isTTY
+    ? {
+        columns: process.stdout.columns || 80,
+        // https://no-color.org: 空でない NO_COLOR があれば色を付けない
+        color: !process.env.NO_COLOR && process.env.TERM !== 'dumb',
+      }
+    : undefined,
 };
 const updateDeps: UpdateDeps = {
   fetch,

@@ -1,7 +1,7 @@
 # bop
 
 `bop` は、[Banmen](https://banmen.ucan-lab.workers.dev) を API トークンで操作するコマンドラインのクライアント。
-操作の定義は持たず、サーバーの `operation-list` で一覧を取り、その JSON Schema から入力を作る。取った一覧は控えておく（「操作の一覧の控え」）。
+よく使うものは `bop today` のような短いコマンドで打ち、表や文で読める（「短いコマンド」）。ほかの操作は `bop call` で呼ぶ。`bop call` は操作の定義を持たず、サーバーの `operation-list` で一覧を取り、その JSON Schema から入力を作る。取った一覧は控えておく（「操作の一覧の控え」）。
 `bop mcp` を使うと、手元の AI（Claude Code など）が Banmen の操作を MCP の道具として呼べる。
 
 ## 入れ方
@@ -31,7 +31,7 @@ bop --version
 
 ### 新しい版のお知らせ
 
-端末で `bop ops` か `bop call` を打ったとき、新しい版が出ていれば、結果の後に標準エラーへ1行出す。
+端末で `bop today`、`bop list`、`bop search`、`bop show`、`bop ops`、`bop call` を打ったとき、新しい版が出ていれば、結果の後に標準エラーへ1行出す。
 
 ```
 A new version of bop is available: 0.6.0 -> 0.7.0. Run "bop update" to install it.
@@ -75,6 +75,43 @@ bop config show                                          # トークンを伏せ
 
 ## 使い方
 
+### 短いコマンド
+
+```bash
+bop today                 # 自分の今日やること
+bop list                  # スペースのバックログ。--mine で自分の担当、--type bug で種類を絞る
+bop search <語>           # 入っているスペースをまたいで、題名か課題 ID で探す
+bop show MAIN-13          # 1件の詳細
+bop help                  # 短いコマンドの一覧。--all で、サーバーの全部の操作の名前と説明
+```
+
+```
+$ bop list
+KEY      TYPE     STATUS  DUE         ASSIGNEE  TITLE
+MAIN-17  story    未着手  01-03       -         ポイントの付与と失効を管理画...
+MAIN-14  subtask  作業中  12-30 late  ハルカ      失効日の計算に月末の扱いを足す
+```
+
+- 課題は、画面と同じ課題 ID で指す（小文字でもよい）。引けるのは、自分が入っている、閉じていないスペースの課題だけ
+- `--team`、`--space`、`--profile` は `bop call` と同じ意味。`--space` は UUID のほかに、画面の URL と同じ短い名前（`main`）でも受ける。スペースが要るのは `bop list` だけで、入っているスペースが1つなら省ける
+- `bop list` は、完了した課題を出さない（未完了の子がある親は出す）。`bop search` は新しい順に20件まで
+- 期日を過ぎた課題には `late` と書く。今日から半年以内の期日は年を省く
+- 端末では、題名を幅に合わせて `...` で切り、期限切れと完了に色を付ける。環境変数 `NO_COLOR` があれば色を付けない。パイプやファイルに出すときは、題名を切らず、色も付けない
+- 題名や本文にある、端末を操作する文字は取り除いて出す
+- 使う操作がサーバーの一覧に無いとき（読めないトークン、サーバーの操作の名前が変わった後の古い `bop`）は、使い方の誤りで止まる
+
+`--json` を付けると、表の代わりに、主な操作の応答を JSON で出す。`bop call` でその操作を呼んだときと同じ形。
+
+| コマンド | `--json` が出す応答 |
+| --- | --- |
+| `bop today` | `today` |
+| `bop list` | `backlog-tree` |
+| `bop search` | `issue-search` |
+| `bop show` | 種類により `epic-get`、`story-get`、`subtask-detail` |
+| `bop help --all` | `operation-list`（`bop ops` と同じ） |
+
+スクリプトや AI から使うときは、`--json` か `bop call` を使う。表と文の形は版で変わりうる。
+
 ### ops
 
 ```bash
@@ -95,6 +132,7 @@ bop call subtask-detail --subtask_id <ID>
 
 - `--team` と `--space` で既定を上書きする。`space_id` は入力に無いときだけ補う
 - 引数の型は、項目の Schema の `type`、`const`、`enum`、`anyOf`、`oneOf` を辿って決める（null を許す項目は `null` で null）。数は10進の書き方だけを受け、整数は安全な範囲に限る。変えられない値は、string を許す項目なら文字列のまま送り、許さなければ使い方の誤り
+- `bop call` と `bop ops` はいつも JSON を出す。`--json` を付けても同じ
 - `allOf` と `$ref` は辿らないので、その項目は JSON で渡す。同じ `--<項目>` を2回渡すのも使い方の誤り
 
 ### 操作の一覧の控え
@@ -126,13 +164,16 @@ bop mcp --team /me
 
 | 結果 | 出力 | 終了コード |
 | --- | --- | --- |
-| 成功 | 標準出力に JSON（`bop update` は `--json` のとき） | 0 |
+| 成功 | 標準出力に JSON（短いコマンドと `bop update` は `--json` のとき。付けなければ表か文） | 0 |
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error", "cf_ray"}`（下の「エラーの原因を追う」） | 1 |
 | 使い方の誤り（対象の操作を送る前の誤り） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | `bop update` の失敗（`update_failed`） | 標準エラーに `{"error": {"code": "update_failed", …}}` | 1 |
+| 課題 ID の課題が無い（短いコマンドの `not_found`） | 標準エラーに `{"error": {"code": "not_found", …}}` | 1 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
-誤りの `message` と `install.sh` の案内は英語で出す。呼び手は `code` と終了コードで分岐する（`message` の文は変わりうる）。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す。
+短いコマンドの誤りは、`--json` を付けたときだけ上の JSON で出す。付けなければ `Error: <message> (<code>)` の文で出す。終了コードはどちらも同じ。
+
+表の見出し、誤りの `message`、`install.sh` の案内は英語で出す。呼び手は `code` と終了コードで分岐する（`message` の文は変わりうる）。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す。
 
 どの出力にもトークンと設定の中身を出さない。
 

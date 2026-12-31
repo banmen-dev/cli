@@ -1,0 +1,533 @@
+// 短いコマンド（today、list、search、show、help）を、偽のサーバーで確かめる。表の組み方は view.test.ts
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { main, type CliDeps, type Config } from './main.ts';
+
+const TOKEN = `bnp_${'T'.repeat(43)}`;
+const SPACE = '019a0000-0000-7000-8000-000000000401';
+const OTHER_SPACE = '019a0000-0000-7000-8000-000000000402';
+
+type Json = Record<string, unknown>;
+type Reply = Json | { status: number; body: Json };
+
+const operation = (name: string, scope: string) => ({
+  name,
+  description: `${name} の説明`,
+  mode: 'read',
+  scope,
+  input_schema: { type: 'object', properties: {} },
+  output_schema: { type: 'object' },
+});
+const CATALOG = [
+  operation('my-spaces', 'outside'),
+  operation('today', 'team'),
+  operation('issue-search', 'team'),
+  operation('backlog-tree', 'space'),
+  operation('column-list', 'space'),
+  operation('epic-get', 'space'),
+  operation('story-get', 'space'),
+  operation('subtask-detail', 'space'),
+];
+
+const mySpaces = (spaces: Json[]) => ({
+  teams: [{ team: { slug: 'aoba', name: 'あおば', kind: 'team' }, me_id: 'u1', spaces }],
+  omitted_teams: 0,
+  failed_teams: [],
+});
+const ONE_SPACE = mySpaces([{ id: SPACE, space_slug: 'main', name: '制作班', role: 'member' }]);
+const columns = {
+  columns: [
+    { id: 'c1', name: '作業中', is_done: false },
+    { id: 'c9', name: '', is_done: true },
+  ],
+};
+
+type Options = {
+  replies?: Record<string, Reply>;
+  profile?: Config['profiles'][string];
+  catalog?: unknown[];
+  terminal?: CliDeps['terminal'];
+  throws?: boolean;
+};
+
+async function bop(argv: string[], options: Options = {}) {
+  const calls: { path: string; body: unknown }[] = [];
+  let lists = 0;
+  let stdout = '';
+  let stderr = '';
+  const code = await main(argv, {
+    fetch: (async (input: string, init: RequestInit) => {
+      if (options.throws) throw new TypeError('fetch failed');
+      const path = new URL(input).pathname;
+      const name = path.split('/').at(-1)!;
+      if (name === 'operation-list') {
+        lists++;
+        return Response.json({ operations: options.catalog ?? CATALOG });
+      }
+      calls.push({ path, body: JSON.parse(String(init.body)) });
+      const reply = options.replies?.[name] ?? {};
+      return 'status' in reply && 'body' in reply
+        ? Response.json(reply.body, { status: reply.status as number })
+        : Response.json(reply);
+    }) as typeof fetch,
+    env: {},
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
+    readStdin: async () => '',
+    config: {
+      read: async () => ({ profiles: { main: { token: TOKEN, team: 'aoba', ...options.profile } } }),
+      write: async () => assert.fail('設定を書かない'),
+    },
+    terminal: options.terminal,
+  });
+  assert.ok(!(stdout + stderr).includes(TOKEN));
+  return { code, stdout, stderr, calls, lists: () => lists };
+}
+
+const hit = (overrides: Json = {}) => ({
+  kind: 'subtask',
+  id: 't13',
+  title: '宛名をそろえる',
+  issue_key: 'MAIN-13',
+  space: { id: SPACE, name: '制作班' },
+  completed_at: null,
+  updated_at: '2026-10-13T03:00:00.000Z',
+  ...overrides,
+});
+
+describe('bop today', () => {
+  const row = (overrides: Json) => ({
+    id: 't',
+    issue_type: 'subtask',
+    title: '題',
+    points: null,
+    due_on: null,
+    completed_at: null,
+    space_name: '制作班',
+    today: '2026-12-31',
+    ...overrides,
+  });
+
+  test('未完了を期日の近い順に、今日の完了を後ろに出す。過ぎた期日は late、半年より先は年も出す', async () => {
+    const tasks = [
+      row({ title: '期日なし', issue_key: 'MAIN-1' }),
+      row({ title: '終わった', issue_key: 'MAIN-2', due_on: '2026-12-01', completed_at: '2026-12-31T01:00:00.000Z' }),
+      row({ title: '来年', issue_key: 'MAIN-3', due_on: '2027-01-02', issue_type: 'bug', points: 3 }),
+      row({ title: '過ぎた', issue_key: 'MAIN-4', due_on: '2026-12-30' }),
+      row({ title: '先', due_on: '2027-12-01' }),
+    ];
+    const result = await bop(['today'], { replies: { today: { tasks } } });
+    assert.equal(result.stderr, '');
+    assert.equal(result.code, 0);
+    assert.equal(
+      result.stdout,
+      [
+        'KEY     TYPE     DUE         PT  TITLE',
+        'MAIN-4  subtask  12-30 late  -   過ぎた',
+        'MAIN-3  bug      01-02       3   来年',
+        '-       subtask  2027-12-01  -   先',
+        'MAIN-1  subtask  -           -   期日なし',
+        'MAIN-2  subtask  done        -   終わった',
+        '',
+      ].join('\n'),
+    );
+    assert.deepEqual(result.calls, [{ path: '/api/aoba/today', body: {} }]);
+  });
+
+  test('2つ以上のスペースの課題があるときだけ、スペースの列を出す', async () => {
+    const tasks = [row({ issue_key: 'A-1' }), row({ issue_key: 'B-1', space_name: '運用班' })];
+    const { stdout } = await bop(['today'], { replies: { today: { tasks } } });
+    assert.match(stdout, /^KEY {2}TYPE {5}DUE {2}PT {2}SPACE {3}TITLE\n/);
+    assert.match(stdout, /運用班/);
+  });
+
+  test('0件は 0 で終わり、そのことを伝える', async () => {
+    const result = await bop(['today'], { replies: { today: { tasks: [] } } });
+    assert.deepEqual([result.code, result.stdout], [0, 'Nothing to do today.\n']);
+  });
+
+  test('一覧の形が違う応答を0件と見せない', async () => {
+    const result = await bop(['today'], { replies: { today: { items: [] } } });
+    assert.deepEqual([result.code, result.stdout], [1, '']);
+    assert.match(result.stderr, /^Error: .* \(invalid_response\)\n$/);
+  });
+});
+
+describe('bop list', () => {
+  const issue = (overrides: Json) => ({
+    title: '題',
+    due_on: null,
+    completed_at: null,
+    column_id: 'c1',
+    assignee: null,
+    ...overrides,
+  });
+  const tree = {
+    today: '2026-12-31',
+    epics: [
+      issue({
+        issue_key: 'MAIN-1',
+        title: 'エピック',
+        stories: [
+          issue({
+            issue_key: 'MAIN-2',
+            title: 'ストーリー',
+            issue_type: 'story',
+            subtasks: [issue({ issue_key: 'MAIN-3', title: '子', assignee: { id: 'u1', name: 'ハルカ' } })],
+          }),
+        ],
+      }),
+      issue({ issue_key: 'MAIN-4', title: '終わったエピック', completed_at: '2026-12-01T00:00:00Z', stories: [] }),
+    ],
+    stories: [
+      issue({
+        issue_key: 'MAIN-5',
+        title: '終わった親',
+        issue_type: 'task',
+        column_id: 'c9',
+        completed_at: '2026-12-01T00:00:00Z',
+        subtasks: [issue({ issue_key: 'MAIN-6', title: '残った子', due_on: '2026-12-01' })],
+      }),
+    ],
+    subtasks: [],
+  };
+  const replies = { 'my-spaces': ONE_SPACE, 'backlog-tree': tree, 'column-list': columns };
+
+  test('木を字下げで出す。完了した課題は、未完了の子があるときだけ出す', async () => {
+    const result = await bop(['list'], { replies });
+    assert.equal(result.stderr, '');
+    assert.equal(
+      result.stdout,
+      [
+        'KEY     TYPE     STATUS  DUE         ASSIGNEE  TITLE',
+        'MAIN-1  epic     作業中  -           -         エピック',
+        'MAIN-2  story    作業中  -           -           ストーリー',
+        'MAIN-3  subtask  作業中  -           ハルカ        子',
+        'MAIN-5  task     Done    -           -         終わった親',
+        'MAIN-6  subtask  作業中  12-01 late  -           残った子',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  test('入っているスペースが1つなら選び、絞り込みを操作の入力にして渡す。一覧は1回だけ取る', async () => {
+    const result = await bop(['list', '--mine', '--type', 'bug'], {
+      replies: { ...replies, 'backlog-tree': { today: '2026-12-31', epics: [], stories: [], subtasks: [] } },
+    });
+    assert.deepEqual([result.code, result.stdout], [0, 'No issues.\n']);
+    assert.deepEqual(result.calls.find((call) => call.path.endsWith('backlog-tree'))?.body, {
+      space_id: SPACE,
+      assignee_user_id: 'me',
+      issue_type: 'bug',
+    });
+    assert.equal(result.lists(), 1);
+  });
+
+  test('--space は短い名前でも UUID でも受ける。UUID なら my-spaces を読まない', async () => {
+    const two = mySpaces([
+      { id: SPACE, space_slug: 'main', name: '制作班' },
+      { id: OTHER_SPACE, space_slug: 'ops', name: '運用班' },
+    ]);
+    const spaceOf = async (space: string, profile: Options['profile'] = {}) => {
+      const result = await bop(['list', '--json', ...(space ? ['--space', space] : [])], {
+        replies: { ...replies, 'my-spaces': two },
+        profile,
+      });
+      return { ...result, space: (result.calls.at(-1)?.body as Json)?.space_id };
+    };
+    assert.equal((await spaceOf('OPS')).space, OTHER_SPACE);
+    assert.equal((await spaceOf('', { space: 'ops' })).space, OTHER_SPACE);
+    const direct = await spaceOf(OTHER_SPACE);
+    assert.equal(direct.space, OTHER_SPACE);
+    assert.equal(direct.calls.length, 1);
+    for (const [space, message] of [
+      ['', /choose a space with --space \(main, ops\)/],
+      ['nope', /choose from main, ops/],
+    ] as const) {
+      const result = await spaceOf(space);
+      assert.equal(result.code, 2);
+      assert.match(JSON.parse(result.stderr).error.message, message);
+      assert.ok(result.calls.every((call) => call.path === '/api/my-spaces'));
+    }
+  });
+
+  test('個人用は --team /me で、自分のスペースを選ぶ', async () => {
+    const personal = {
+      teams: [
+        { team: { slug: 'me', name: '個人', kind: 'personal' }, me_id: 'u7', spaces: [{ id: SPACE, space_slug: 'p' }] },
+      ],
+      omitted_teams: 0,
+      failed_teams: [],
+    };
+    const result = await bop(['list', '--team', '/me'], { replies: { ...replies, 'my-spaces': personal } });
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.calls.some((call) => call.path === '/api/me/backlog-tree'));
+  });
+
+  test('知らない種類とオプションは、何も送らずに使い方の誤りにする', async () => {
+    for (const args of [['--type', 'epic'], ['--color'], ['--type'], ['--mine', '--mine'], ['extra']]) {
+      const result = await bop(['list', ...args], { replies });
+      assert.deepEqual([args, result.code, result.stdout, result.calls], [args, 2, '', []]);
+      assert.match(result.stderr, /^Error: .* \(usage\)\n$/);
+    }
+  });
+});
+
+describe('bop search', () => {
+  test('語をつないで探し、結果を出す', async () => {
+    const issues = [
+      hit(),
+      hit({ kind: 'story', issue_type: 'bug', issue_key: 'MAIN-2', completed_at: '2026-11-01T00:00:00Z' }),
+      hit({ kind: 'epic', issue_key: undefined }),
+    ];
+    const result = await bop(['search', '宛名', 'そろえ'], { replies: { 'issue-search': { issues, next: null } } });
+    assert.deepEqual(result.calls, [{ path: '/api/aoba/issue-search', body: { query: '宛名 そろえ' } }]);
+    assert.equal(result.stderr, '');
+    assert.equal(
+      result.stdout,
+      [
+        'KEY      TYPE     STATE  UPDATED     TITLE',
+        'MAIN-13  subtask  open   2026-10-13  宛名をそろえる',
+        'MAIN-2   bug      done   2026-10-13  宛名をそろえる',
+        '-        epic     open   2026-10-13  宛名をそろえる',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  test('続きがあることは標準エラーで知らせる', async () => {
+    const result = await bop(['search', '宛名'], {
+      replies: { 'issue-search': { issues: [hit()], next: { updated_at: 'x', id: 'y' } } },
+    });
+    assert.equal(result.code, 0);
+    assert.match(result.stderr, /Add words/);
+    assert.doesNotMatch(result.stdout, /Add words/);
+  });
+
+  test('語が無ければ送らない。-- の後はハイフンで始まる語も受ける', async () => {
+    assert.equal((await bop(['search', ' '])).code, 2);
+    const result = await bop(['search', '--', '--json'], { replies: { 'issue-search': { issues: [], next: null } } });
+    assert.deepEqual([result.code, result.stdout], [0, 'No issues.\n']);
+    assert.deepEqual(result.calls[0]?.body, { query: '--json' });
+  });
+});
+
+describe('bop show', () => {
+  const detail = {
+    subtask: {
+      title: '宛名をそろえる',
+      body_md: '一行目\r\n\u001b[2J二行目',
+      points: 2,
+      due_on: '2026-12-30',
+      link_url: 'https://example.com/7',
+      assignee: { id: 'u1', name: 'ハルカ', left: false },
+      completed_at: null,
+    },
+    column: { id: 'c1', name: '作業中', is_done: false },
+    story: { id: 's1', title: '請求書を直す', issue_key: 'MAIN-7' },
+    today: '2026-12-31',
+  };
+  const replies = {
+    'issue-search': { issues: [hit({ issue_key: 'MAIN-130', id: 'other' }), hit()], next: null },
+    'subtask-detail': detail,
+    'column-list': columns,
+  };
+
+  test('小文字の課題 ID でも引き、同じ番号の課題だけを選んで詳細を出す', async () => {
+    const result = await bop(['show', 'main-13'], { replies, profile: { space: OTHER_SPACE } });
+    assert.equal(result.stderr, '');
+    assert.equal(
+      result.stdout,
+      `MAIN-13  宛名をそろえる
+
+  Type:      subtask
+  Status:    作業中
+  Assignee:  ハルカ
+  Due:       2026-12-30 late
+  Points:    2
+  Parent:    MAIN-7  請求書を直す
+  Link:      https://example.com/7
+
+一行目
+ [2J二行目
+`,
+    );
+    assert.deepEqual(result.calls[0]?.body, { query: 'MAIN-13' });
+    // 設定の既定のスペースではなく、課題のあるスペースで引く
+    assert.deepEqual(result.calls.find((call) => call.path.endsWith('subtask-detail'))?.body, {
+      space_id: SPACE,
+      subtask_id: 't13',
+    });
+  });
+
+  test('ストーリーは受け入れ条件と子の数を、エピックは中の数を出す', async () => {
+    const story = await bop(['show', 'MAIN-13'], {
+      replies: {
+        ...replies,
+        'issue-search': { issues: [hit({ kind: 'story', issue_type: 'story' })], next: null },
+        'story-get': {
+          story: { title: '題', issue_type: 'story', acceptance_criteria_md: '- 直る', due_on: null, points: null },
+          column_id: 'c9',
+          completed_at: '2026-12-01T00:00:00Z',
+          children: { subtasks: 3 },
+          open_subtask_count: 0,
+        },
+      },
+    });
+    assert.match(story.stdout, /Status: {4}Done\n/);
+    assert.match(story.stdout, /Subtasks: {2}3 \(0 open\)\n/);
+    assert.match(story.stdout, /\n\nAcceptance criteria:\n- 直る\n$/);
+    const epic = await bop(['show', 'MAIN-13'], {
+      replies: {
+        ...replies,
+        'issue-search': { issues: [hit({ kind: 'epic' })], next: null },
+        'epic-get': {
+          epic: { title: '題', due_on: null },
+          column_id: 'c1',
+          completed_at: null,
+          assignee: { name: 'ミナト' },
+          children: { stories: 2, subtasks: 5 },
+        },
+      },
+    });
+    assert.match(epic.stdout, /Assignee: {2}ミナト\n/);
+    assert.match(epic.stdout, /Issues: {4}2\n {2}Subtasks: {2}5\n$/);
+    assert.doesNotMatch(epic.stdout, /Points/);
+  });
+
+  test('無い課題 ID は not_found で 1、形の違う課題 ID は送らずに 2', async () => {
+    const missing = await bop(['show', 'MAIN-9'], { replies });
+    assert.deepEqual([missing.code, missing.stdout], [1, '']);
+    assert.match(missing.stderr, /^Error: MAIN-9 was not found .* \(not_found\)\n$/);
+    for (const key of ['13', 'MAIN', 'MAIN-0', 'MAIN-13x', '-1']) {
+      const result = await bop(['show', key], { replies });
+      assert.deepEqual([key, result.code, result.calls.length], [key, 2, 0]);
+    }
+  });
+});
+
+describe('--json', () => {
+  const replies = {
+    today: { tasks: [], extra: { 残す: [1, null] } },
+    'my-spaces': ONE_SPACE,
+    'backlog-tree': { today: '2026-12-31', epics: [], extra: 1 },
+    'issue-search': { issues: [hit()], next: null },
+    'subtask-detail': { subtask: { title: '題' }, extra: 2 },
+  };
+
+  for (const [args, name] of [
+    [['today'], 'today'],
+    [['list'], 'backlog-tree'],
+    [['search', '宛名'], 'issue-search'],
+    [['show', 'MAIN-13'], 'subtask-detail'],
+  ] as const) {
+    test(`${args.join(' ')} は ${name} の応答を、bop call と同じ形でそのまま出す`, async () => {
+      const result = await bop([...args, '--json'], { replies, terminal: { columns: 40, color: true } });
+      assert.equal(result.stdout, JSON.stringify(replies[name], null, 2) + '\n');
+      assert.deepEqual([result.code, result.stderr], [0, '']);
+      // 表のためだけに使う操作は呼ばない
+      assert.ok(result.calls.every((call) => !call.path.endsWith('column-list')));
+    });
+  }
+
+  test('call と ops に付けても、同じ JSON を出す', async () => {
+    for (const args of [['call', 'today'], ['ops'], ['ops', 'today']]) {
+      const plain = await bop(args, { replies });
+      assert.equal(plain.code, 0);
+      assert.equal((await bop([...args, '--json'], { replies })).stdout, plain.stdout);
+      assert.equal((await bop([args[0]!, '--json', ...args.slice(1)], { replies })).stdout, plain.stdout);
+    }
+    // 値を取るオプションの値としては受けない
+    assert.equal((await bop(['call', 'today', '--team', '--json'], { replies })).code, 2);
+  });
+});
+
+describe('誤り', () => {
+  const refused = {
+    status: 400,
+    body: { error: { code: 'invalid_input', message: 'invalid input', details: [{ path: 'query', message: 'long' }] } },
+  };
+
+  test('API の誤りは文で出し、--json では bop call と同じ JSON を出す。どちらも 1', async () => {
+    const replies = { 'issue-search': refused };
+    const human = await bop(['search', 'x'], { replies });
+    assert.deepEqual([human.code, human.stdout], [1, '']);
+    assert.equal(human.stderr, 'Error: invalid input (invalid_input, status 400)\n  query: long\n');
+    const json = await bop(['search', 'x', '--json'], { replies });
+    const call = await bop(['call', 'issue-search'], { replies });
+    assert.deepEqual([json.code, json.stderr], [1, call.stderr]);
+  });
+
+  test('Banmen の外が返した誤りも文で出す', async () => {
+    const result = await bop(['today'], { replies: { today: { status: 502, body: {} } } });
+    assert.equal(result.stderr, 'Error: the server returned an error (status 502)\n');
+  });
+
+  test('つながらないときは 3', async () => {
+    const human = await bop(['today'], { throws: true });
+    assert.deepEqual([human.code, human.stderr], [3, 'Error: fetch failed (connection_failed)\n']);
+    const json = await bop(['today', '--json'], { throws: true });
+    assert.deepEqual([json.code, JSON.parse(json.stderr).error.code], [3, 'connection_failed']);
+  });
+
+  test('引数を読み切れなくても、--json があれば JSON で出す', async () => {
+    const result = await bop(['today', '--nope', '--json']);
+    assert.equal(JSON.parse(result.stderr).error.code, 'usage');
+  });
+
+  test('チームが決まっていなければ、決め方を案内して送らない', async () => {
+    const result = await bop(['today'], { profile: { team: undefined } });
+    assert.deepEqual([result.code, result.calls], [2, []]);
+    assert.match(result.stderr, /bop config set team/);
+  });
+
+  test('使う操作が一覧に無ければ、操作を送らずに更新を案内する', async () => {
+    const catalog = CATALOG.filter((item) => item.name !== 'column-list');
+    const result = await bop(['list'], { catalog, replies: { 'my-spaces': ONE_SPACE } });
+    assert.deepEqual([result.code, result.calls], [2, []]);
+    assert.match(result.stderr, /column-list.*bop update/);
+  });
+});
+
+describe('bop help', () => {
+  test('help、--help、-h は同じ一覧を出し、設定を読まず、何も送らない', async () => {
+    const outputs = [];
+    for (const name of ['help', '--help', '-h']) {
+      const result = await bop([name], { throws: true, profile: { token: undefined } });
+      assert.deepEqual([result.code, result.stderr, result.calls], [0, '', []]);
+      outputs.push(result.stdout);
+    }
+    assert.equal(new Set(outputs).size, 1);
+    for (const name of ['today', 'list', 'search', 'show', 'call', '--json'])
+      assert.ok(outputs[0]!.includes(name), name);
+    assert.ok(outputs[0]!.split('\n').every((line) => line.length <= 80));
+  });
+
+  test('--all は全部の操作の名前と説明を表で、--json を足すと bop ops と同じ JSON で出す', async () => {
+    const all = await bop(['help', '--all']);
+    assert.match(all.stdout, /^OPERATION +MODE +DESCRIPTION\n/);
+    assert.equal(all.stdout.trimEnd().split('\n').length, CATALOG.length + 1);
+    assert.equal((await bop(['help', '--all', '--json'])).stdout, (await bop(['ops'])).stdout);
+    assert.equal((await bop(['help', '--json'])).code, 2);
+  });
+
+  test('コマンドの --help は使い方だけを出し、何も送らない', async () => {
+    const result = await bop(['list', '--mine', '--help'], { throws: true });
+    assert.deepEqual([result.code, result.stderr], [0, '']);
+    assert.match(result.stdout, /Usage: bop list \[--mine\]/);
+  });
+});
+
+test('色は端末のときだけ、期限切れと完了に付ける', async () => {
+  const tasks = [
+    { issue_key: 'A-1', title: '題', due_on: '2026-12-30', completed_at: null, today: '2026-12-31', space_name: 'x' },
+  ];
+  const colored = await bop(['today'], { replies: { today: { tasks } }, terminal: { columns: 80, color: true } });
+  assert.ok(colored.stdout.includes('\u001b[31m12-30 late\u001b[0m'));
+  const piped = await bop(['today'], { replies: { today: { tasks } } });
+  assert.ok(!piped.stdout.includes('\u001b'));
+});

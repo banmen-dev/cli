@@ -114,7 +114,7 @@ export async function runUpdate(args: string[], deps: UpdateDeps): Promise<numbe
 
 // Banmen に問い合わせるコマンドだけに付ける。何も送らないと決めている --version、licenses、config と、
 // 標準出力がプロトコル専用の mcp には付けない
-const NOTICE_COMMANDS: readonly (string | undefined)[] = ['ops', 'call'];
+const NOTICE_COMMANDS: readonly (string | undefined)[] = ['ops', 'call', 'today', 'list', 'search', 'show'];
 
 async function noticeOf(command: string | undefined, deps: UpdateDeps): Promise<string | undefined> {
   if (!NOTICE_COMMANDS.includes(command) || !deps.interactive || !deps.installed) return undefined;

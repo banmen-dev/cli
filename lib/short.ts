@@ -1,0 +1,456 @@
+// 短いコマンド（bop today など）。人が読む表と文で出し、--json で操作の応答をそのまま出す。
+// 呼ぶ操作の名前はここに持つ。サーバーに増えた操作は、これまでどおり bop call で使える。
+// node の組み込みは import しない（main.ts から Banmen の Workers のテストに入るため）
+import {
+  ApiCliError,
+  CliError,
+  callOperation,
+  catalogFor,
+  connectionOf,
+  prepareCall,
+  reportOf,
+  usage,
+  type CallableOperation,
+  type CliDeps,
+  type Connection,
+  type Options,
+} from './main.ts';
+import { cleanBlock, cleanLine, fields, table, type Cell } from './view.ts';
+
+type Json = Record<string, unknown>;
+type Parsed = { positional: string[]; values: Map<string, string>; flags: Set<string> };
+
+type ShortCommand = {
+  usage: string;
+  summary: string;
+  // 使う操作。1つでも一覧に無ければ、何も送らずに止める
+  operations: readonly string[];
+  // --json、--team、--space、--profile のほかに受けるオプション
+  values?: readonly string[];
+  flags?: readonly string[];
+  run(context: Context): Promise<void>;
+};
+
+type Context = Parsed & {
+  deps: CliDeps;
+  json: boolean;
+  connection: Connection;
+  call(operation: string, input?: Json): Promise<Json>;
+  print(text: string): void;
+  // --json のときに操作の応答を出す。bop call と同じ形
+  printJson(body: Json): void;
+};
+
+const GLOBAL_VALUES = ['team', 'space', 'profile'];
+const ISSUE_KEY = /^[A-Za-z]+(?:-[A-Za-z]+)*-[1-9]\d*$/;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ISSUE_TYPES = ['story', 'bug', 'task', 'meeting'];
+const HALF_YEAR_MS = 183 * 86_400_000;
+
+const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const objectOf = (value: unknown): Json | undefined => (isJson(value) ? value : undefined);
+// 表に要る一覧が無い応答は、形の誤りとして止める（空の表を「0件」と見せない）
+function listOf(body: Json, key: string): Json[] {
+  const list = body[key];
+  if (!Array.isArray(list) || !list.every(isJson))
+    throw new CliError('invalid_response', `the response has no valid "${key}"`);
+  return list;
+}
+
+function parse(args: readonly string[], command: ShortCommand): Parsed {
+  const valueNames = [...GLOBAL_VALUES, ...(command.values ?? [])];
+  const flagNames = ['json', ...(command.flags ?? [])];
+  const parsed: Parsed = { positional: [], values: new Map(), flags: new Set() };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    // -- の後は、ハイフンで始まる語もそのまま受ける
+    if (arg === '--') {
+      parsed.positional.push(...args.slice(i + 1));
+      break;
+    }
+    if (!arg.startsWith('--')) {
+      parsed.positional.push(arg);
+      continue;
+    }
+    const name = arg.slice(2);
+    if (parsed.values.has(name) || parsed.flags.has(name)) throw usage(`--${name} is given more than once`);
+    if (flagNames.includes(name)) parsed.flags.add(name);
+    else if (valueNames.includes(name)) {
+      const value = args[++i];
+      if (value === undefined || value.startsWith('--')) throw usage(`--${name} needs a value`);
+      parsed.values.set(name, value);
+    } else throw usage(`unknown option --${cleanLine(name)} (usage: ${command.usage})`);
+  }
+  return parsed;
+}
+
+const dateOf = (date: Date) =>
+  [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+
+// 期日。過ぎていれば色が無くても分かるよう late と書く。表では、今日から半年以内なら年を省く
+function dueCell(due: unknown, today: string, completed: boolean, full = false): Cell {
+  if (typeof due !== 'string') return '-';
+  const near = Math.abs(Date.parse(due) - Date.parse(today)) < HALF_YEAR_MS;
+  const text = near && !full ? due.slice(5) : due;
+  return !completed && due < today ? { text: `${text} late`, color: 'red' } : text;
+}
+
+const nameOf = (person: unknown): string => textOf(objectOf(person)?.name) ?? '-';
+
+// 完了のステータスは名前を持たない（column-list の name が空）
+function statusNames(columns: readonly Json[]): Map<unknown, Cell> {
+  return new Map(
+    columns.map((column) => [
+      column.id,
+      column.is_done === true ? { text: 'Done', color: 'dim' as const } : (textOf(column.name) ?? '-'),
+    ]),
+  );
+}
+
+// 全部の行で同じ値の列は出さず、題名に幅を回す
+function withoutColumn(head: string[], rows: Cell[][], name: string): [string[], Cell[][]] {
+  const at = head.indexOf(name);
+  return [head.filter((_, i) => i !== at), rows.map((row) => row.filter((_, i) => i !== at))];
+}
+const isSame = (rows: Cell[][], at: number) => new Set(rows.map((row) => row[at])).size <= 1;
+
+// スペースが要るコマンドの対象。UUID のほかに、画面の URL と同じ短い名前でも指せる。入っているスペースが1つなら省ける
+async function spaceIdOf(context: Context): Promise<string> {
+  const { connection } = context;
+  const wanted = connection.space;
+  if (wanted !== undefined && UUID.test(wanted)) return wanted;
+  if (!connection.team) throw usage(TEAM_REQUIRED);
+  const slug = connection.team === '/me' ? 'me' : connection.team;
+  const row = listOf(await context.call('my-spaces'), 'teams').find((item) => objectOf(item.team)?.slug === slug);
+  const spaces = row === undefined ? [] : listOf(row, 'spaces');
+  const names = spaces.map((space) => textOf(space.space_slug) ?? String(space.id));
+  const found =
+    wanted === undefined
+      ? spaces.length === 1
+        ? spaces[0]
+        : undefined
+      : spaces.find((space) => textOf(space.space_slug) === wanted.toLowerCase());
+  if (typeof found?.id === 'string') return found.id;
+  if (spaces.length === 0) throw usage('you do not belong to any open space in this team');
+  const choices = names.map(cleanLine).join(', ');
+  throw usage(
+    wanted === undefined
+      ? `choose a space with --space (${choices})`
+      : `you do not belong to a space with that name (choose from ${choices})`,
+  );
+}
+
+type FoundIssue = { kind: 'epic' | 'story' | 'subtask'; id: string; key: string; title: string; spaceId: string };
+
+// 課題 ID（MAIN-13）から課題を引く。検索は題名にも当たるので、課題 ID が同じものだけを選ぶ
+async function issueOf(context: Context, raw: string): Promise<FoundIssue> {
+  if (!ISSUE_KEY.test(raw)) throw usage('give an issue key such as MAIN-13');
+  const key = raw.toUpperCase();
+  const hit = listOf(await context.call('issue-search', { query: key }), 'issues').find(
+    (issue) => issue.issue_key === key,
+  );
+  if (hit === undefined) throw new CliError('not_found', `${key} was not found in the open spaces you belong to`);
+  const { kind, id, title } = hit;
+  const spaceId = objectOf(hit.space)?.id;
+  if (
+    (kind !== 'epic' && kind !== 'story' && kind !== 'subtask') ||
+    typeof id !== 'string' ||
+    typeof title !== 'string' ||
+    typeof spaceId !== 'string'
+  )
+    throw new CliError('invalid_response', 'the search response has an invalid shape');
+  return { kind, id, key, title, spaceId };
+}
+
+function only(context: Context, count: number, command: ShortCommand): string[] {
+  if (context.positional.length !== count) throw usage(`usage: ${command.usage}`);
+  return context.positional;
+}
+
+const today: ShortCommand = {
+  usage: 'bop today',
+  summary: 'Show what you have to do today',
+  operations: ['today'],
+  async run(context) {
+    only(context, 0, today);
+    const body = await context.call('today');
+    if (context.json) return context.printJson(body);
+    const tasks = listOf(body, 'tasks');
+    if (tasks.length === 0) return context.print('Nothing to do today.');
+    // 未完了を先に、期日の近い順。期日の無いものは後ろ
+    const order = (task: Json) => `${task.completed_at === null ? 0 : 1}${textOf(task.due_on) ?? '9999-12-31'}`;
+    const sorted = tasks.toSorted((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
+    let head = ['KEY', 'TYPE', 'DUE', 'PT', 'SPACE', 'TITLE'];
+    let rows = sorted.map((task): Cell[] => [
+      textOf(task.issue_key) ?? '-',
+      textOf(task.issue_type) ?? 'subtask',
+      task.completed_at === null
+        ? dueCell(task.due_on, textOf(task.today) ?? dateOf(new Date()), false)
+        : { text: 'done', color: 'dim' },
+      typeof task.points === 'number' ? String(task.points) : '-',
+      textOf(task.space_name) ?? '-',
+      textOf(task.title) ?? '',
+    ]);
+    if (isSame(rows, head.indexOf('SPACE'))) [head, rows] = withoutColumn(head, rows, 'SPACE');
+    context.print(table(head, rows, context.deps.terminal));
+  },
+};
+
+const list: ShortCommand = {
+  usage: 'bop list [--mine] [--type story|bug|task|meeting] [--space <name>]',
+  summary: 'Show the open issues in the backlog of a space',
+  operations: ['backlog-tree', 'column-list', 'my-spaces'],
+  values: ['type'],
+  flags: ['mine'],
+  async run(context) {
+    only(context, 0, list);
+    const type = context.values.get('type');
+    if (type !== undefined && !ISSUE_TYPES.includes(type))
+      throw usage(`--type must be one of ${ISSUE_TYPES.join(', ')}`);
+    const mine = context.flags.has('mine');
+    const space_id = await spaceIdOf(context);
+    const input = {
+      space_id,
+      ...(mine ? { assignee_user_id: 'me' } : {}),
+      ...(type === undefined ? {} : { issue_type: type }),
+    };
+    if (context.json) return context.printJson(await context.call('backlog-tree', input));
+    const [body, columns] = await Promise.all([
+      context.call('backlog-tree', input),
+      context.call('column-list', { space_id }),
+    ]);
+    const names = statusNames(listOf(columns, 'columns'));
+    const now = textOf(body.today) ?? dateOf(new Date());
+    // 完了した課題は、未完了の子があるときだけ出す
+    const rowsOf = (issue: Json, kind: string, depth: number, children: Cell[][]): Cell[][] => {
+      const completed = typeof issue.completed_at === 'string';
+      if (completed && children.length === 0) return [];
+      const row: Cell[] = [
+        textOf(issue.issue_key) ?? '-',
+        kind,
+        names.get(issue.column_id) ?? '-',
+        dueCell(issue.due_on, now, completed),
+        nameOf(issue.assignee),
+        '  '.repeat(depth) + cleanLine(textOf(issue.title) ?? ''),
+      ];
+      return [row, ...children];
+    };
+    const subtaskRows = (parent: Json, depth: number) =>
+      listOf(parent, 'subtasks').flatMap((subtask) => rowsOf(subtask, 'subtask', depth, []));
+    const storyRows = (parent: Json, depth: number) =>
+      listOf(parent, 'stories').flatMap((story) =>
+        rowsOf(story, textOf(story.issue_type) ?? 'story', depth, subtaskRows(story, depth + 1)),
+      );
+    let rows = [
+      ...listOf(body, 'epics').flatMap((epic) => rowsOf(epic, 'epic', 0, storyRows(epic, 1))),
+      ...storyRows(body, 0),
+      ...subtaskRows(body, 0),
+    ];
+    if (rows.length === 0) return context.print('No issues.');
+    let head = ['KEY', 'TYPE', 'STATUS', 'DUE', 'ASSIGNEE', 'TITLE'];
+    if (mine && isSame(rows, head.indexOf('ASSIGNEE'))) [head, rows] = withoutColumn(head, rows, 'ASSIGNEE');
+    context.print(table(head, rows, context.deps.terminal));
+  },
+};
+
+const search: ShortCommand = {
+  usage: 'bop search <words>',
+  summary: 'Search issues by title or key in all your spaces',
+  operations: ['issue-search'],
+  async run(context) {
+    const query = context.positional.join(' ').trim();
+    if (query === '') throw usage(`usage: ${search.usage}`);
+    const body = await context.call('issue-search', { query });
+    if (context.json) return context.printJson(body);
+    const issues = listOf(body, 'issues');
+    if (issues.length === 0) return context.print('No issues.');
+    let head = ['KEY', 'TYPE', 'STATE', 'UPDATED', 'SPACE', 'TITLE'];
+    let rows = issues.map((issue): Cell[] => [
+      textOf(issue.issue_key) ?? '-',
+      textOf(issue.issue_type) ?? textOf(issue.kind) ?? '-',
+      typeof issue.completed_at === 'string' ? { text: 'done', color: 'dim' } : 'open',
+      typeof issue.updated_at === 'string' ? dateOf(new Date(issue.updated_at)) : '-',
+      nameOf(issue.space),
+      textOf(issue.title) ?? '',
+    ]);
+    if (isSame(rows, head.indexOf('SPACE'))) [head, rows] = withoutColumn(head, rows, 'SPACE');
+    context.print(table(head, rows, context.deps.terminal));
+    // 表をほかの道具に渡しても混ざらないよう、標準エラーに出す
+    if (isJson(body.next)) context.deps.stderr('Only the newest matches are shown. Add words to narrow them.\n');
+  },
+};
+
+const DETAIL = { epic: 'epic-get', story: 'story-get', subtask: 'subtask-detail' } as const;
+
+const show: ShortCommand = {
+  usage: 'bop show <key>',
+  summary: 'Show one issue, for example bop show MAIN-13',
+  operations: ['issue-search', 'column-list', ...Object.values(DETAIL)],
+  async run(context) {
+    const [key] = only(context, 1, show);
+    const found = await issueOf(context, key!);
+    const space_id = found.spaceId;
+    const detail = context.call(DETAIL[found.kind], { space_id, [`${found.kind}_id`]: found.id });
+    if (context.json) return context.printJson(await detail);
+    const [body, columns] = await Promise.all([detail, context.call('column-list', { space_id })]);
+    const issue = objectOf(body[found.kind]);
+    if (issue === undefined) throw new CliError('invalid_response', `the response has no valid "${found.kind}"`);
+    // 完了、担当、ステータスの置き場所は、課題の種類で違う
+    const completed = typeof (issue.completed_at ?? body.completed_at) === 'string';
+    const names = statusNames(listOf(columns, 'columns'));
+    const parent = objectOf(body.story) !== undefined && found.kind === 'subtask' ? body.story : undefined;
+    const link = textOf(issue.link_url);
+    const children = objectOf(body.children);
+    const entries: [string, Cell][] = [
+      ['Type', found.kind === 'story' ? (textOf(issue.issue_type) ?? 'story') : found.kind],
+      ['Status', names.get(body.column_id ?? objectOf(body.column)?.id) ?? (completed ? 'Done' : '-')],
+      ['Assignee', nameOf(issue.assignee ?? body.assignee)],
+      ['Due', dueCell(issue.due_on, textOf(body.today) ?? dateOf(new Date()), completed, true)],
+    ];
+    if (found.kind !== 'epic') entries.push(['Points', typeof issue.points === 'number' ? String(issue.points) : '-']);
+    if (isJson(parent)) entries.push(['Parent', `${textOf(parent.issue_key) ?? '-'}  ${textOf(parent.title) ?? ''}`]);
+    if (typeof children?.stories === 'number') entries.push(['Issues', String(children.stories)]);
+    if (typeof children?.subtasks === 'number') {
+      const open = typeof body.open_subtask_count === 'number' ? ` (${body.open_subtask_count} open)` : '';
+      entries.push(['Subtasks', `${children.subtasks}${open}`]);
+    }
+    if (link !== undefined) entries.push(['Link', link]);
+    const blocks = [
+      `${found.key}  ${cleanLine(textOf(issue.title) ?? found.title)}`,
+      fields(entries, context.deps.terminal),
+    ];
+    const text = textOf(issue.body_md);
+    if (text !== undefined) blocks.push(cleanBlock(text));
+    const criteria = textOf(issue.acceptance_criteria_md);
+    if (criteria !== undefined) blocks.push(`Acceptance criteria:\n${cleanBlock(criteria)}`);
+    context.print(blocks.join('\n\n'));
+  },
+};
+
+const COMMANDS: ReadonlyMap<string, ShortCommand> = new Map(Object.entries({ today, list, search, show }));
+export const SHORT_COMMANDS: readonly string[] = [...COMMANDS.keys(), 'help'];
+
+const TEAM_REQUIRED = 'team is required (give --team, or set it with: bop config set team <slug>)';
+
+const HELP_TAIL = `Options for the commands above:
+  --json                 Print the response of the server as JSON
+  --team, --space, --profile
+                         Choose where to look instead of the defaults
+
+Other commands:
+  bop help --all         List every operation of the server
+  bop call <operation>   Call any operation, always in JSON
+  bop ops [<operation>]  Show the operations and their schemas in JSON
+  bop config             Set the token, team, and space
+  bop update             Install the newest version of bop
+  bop mcp                Run the MCP server for AI tools
+
+https://github.com/banmen-dev/cli#readme`;
+
+function helpText(): string {
+  const commands = [...COMMANDS.values()];
+  const width = Math.max(...commands.map((command) => command.usage.split(' [')[0]!.length));
+  const lines = commands.map((command) => `  ${command.usage.split(' [')[0]!.padEnd(width)}  ${command.summary}`);
+  return `Usage: bop <command>\n\n${lines.join('\n')}\n\n${HELP_TAIL}`;
+}
+
+const help: ShortCommand = {
+  usage: 'bop help [--all]',
+  summary: 'Show the commands',
+  operations: [],
+  flags: ['all'],
+  run: async () => {},
+};
+
+async function helpCommand(args: readonly string[], deps: CliDeps): Promise<void> {
+  const parsed = parse(args, help);
+  if (parsed.positional.length > 0) throw usage(`usage: ${help.usage}`);
+  // 一覧を取らない help は、トークンと設定を読まず、何も送らない
+  if (!parsed.flags.has('all')) {
+    if (parsed.flags.has('json')) throw usage('help takes --json only with --all');
+    return deps.stdout(helpText() + '\n');
+  }
+  const operations = await catalogFor(deps, await connectionOf(optionsOf(parsed), deps));
+  if (parsed.flags.has('json')) return deps.stdout(JSON.stringify({ operations }, null, 2) + '\n');
+  const rows = operations.map((operation) => [operation.name, operation.mode, operation.description]);
+  deps.stdout(table(['OPERATION', 'MODE', 'DESCRIPTION'], rows, deps.terminal) + '\n');
+}
+
+const optionsOf = (parsed: Parsed): Options => ({
+  team: parsed.values.get('team'),
+  space: parsed.values.get('space'),
+  profile: parsed.values.get('profile'),
+  extra: [],
+});
+
+// 使う操作を一覧から引く。サーバーの操作の名前が変わった後の古い bop では、ここで止まる
+function selectOperations(names: readonly string[], catalog: readonly CallableOperation[]) {
+  const selected = new Map(catalog.filter((item) => names.includes(item.name)).map((item) => [item.name, item]));
+  const missing = names.filter((name) => !selected.has(name));
+  if (missing.length > 0)
+    throw usage(`this token cannot use ${missing.join(', ')}, or this bop is too old for the server (try: bop update)`);
+  return selected;
+}
+
+async function runCommand(command: ShortCommand, args: readonly string[], deps: CliDeps): Promise<void> {
+  const parsed = parse(args, command);
+  const connection = await connectionOf(optionsOf(parsed), deps);
+  let selected: Awaited<ReturnType<typeof load>> | undefined;
+  const load = () => prepareCall(deps, connection, (catalog) => selectOperations(command.operations, catalog));
+  await command.run({
+    ...parsed,
+    deps,
+    connection,
+    json: parsed.flags.has('json'),
+    async call(name, input = {}) {
+      // 一覧は、引数を確かめた後の最初の呼び出しで1回だけ読む
+      selected ??= await load();
+      const operation = selected.prepared.get(name)!;
+      if (operation.scope !== 'outside' && !connection.team) throw usage(TEAM_REQUIRED);
+      const body = await callOperation(deps, connection, operation, { ...input }, selected.catalogVersion);
+      if (!isJson(body)) throw new CliError('invalid_response', 'the response is not a JSON object');
+      return body;
+    },
+    print: (text) => deps.stdout(text + '\n'),
+    printJson: (body) => deps.stdout(JSON.stringify(body, null, 2) + '\n'),
+  });
+}
+
+// 人に見せる誤り。code は JSON と同じものを括弧に入れる
+function errorText(error: unknown): string {
+  if (error instanceof ApiCliError) {
+    const { status, error: detail, cf_ray } = JSON.parse(error.output) as Json;
+    const { code, message, details } = objectOf(detail) ?? {};
+    const lines = [
+      `Error: ${textOf(message) ?? 'the server returned an error'} (${[textOf(code), `status ${String(status)}`].filter(Boolean).join(', ')})`,
+    ];
+    if (Array.isArray(details))
+      for (const item of details.filter(isJson))
+        lines.push(`  ${textOf(item.path) ?? '-'}: ${textOf(item.message) ?? ''}`);
+    if (textOf(cf_ray) !== undefined) lines.push(`  cf_ray: ${String(cf_ray)}`);
+    return lines.map(cleanLine).join('\n');
+  }
+  const { code, message } = (JSON.parse(reportOf(error).text) as { error: { code: string; message: string } }).error;
+  return `Error: ${cleanLine(message)} (${code})`;
+}
+
+export async function shortCommand(name: string, args: readonly string[], deps: CliDeps): Promise<number> {
+  // -- の後は語として渡されたもの
+  const end = args.indexOf('--');
+  const flags = end === -1 ? args : args.slice(0, end);
+  try {
+    if (name !== 'help' && flags.includes('--help')) {
+      const command = COMMANDS.get(name)!;
+      deps.stdout(`${command.summary}\n\nUsage: ${command.usage} [--json]\n`);
+    } else if (name === 'help') await helpCommand(args, deps);
+    else await runCommand(COMMANDS.get(name)!, args, deps);
+    return 0;
+  } catch (error) {
+    // 引数を読み切れなかったときも、--json があれば JSON で出す
+    const json = flags.includes('--json');
+    const report = reportOf(error);
+    deps.stderr((json ? report.text : errorText(error)) + '\n');
+    return report.exitCode;
+  }
+}
