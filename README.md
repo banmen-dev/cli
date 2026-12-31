@@ -320,20 +320,23 @@ banmen mcp --team /me
 `banmen mcp` は stdio の MCP サーバー。`--profile`、`--team`、`--space` と環境変数、設定ファイルは `banmen call` と同じ意味で、同じ順に接続先を決める。
 
 ```bash
-claude mcp add banmen -- banmen mcp
-claude mcp add banmen-aoba -- banmen mcp --team aoba                       # チームごとに登録を分ける
+claude mcp add banmen -- banmen mcp                                        # 入っているすべてのチーム
+claude mcp add banmen-aoba -- banmen mcp --team aoba                       # 1つのチームだけ
 claude mcp add banmen-write -- banmen mcp --profile <書き込みの接続先> --allow-write
 ```
 
 ツール
 
 - 名前は操作の `name`、説明は `description`、入力は `input_schema`。`tools/list` のたびに `operation-list` を取るので、サーバーに操作が増えるとツールも増える
+- チームを決めずに起動すると（`--team`、`BANMEN_TEAM`、設定の `team` のどれも無いとき）、チームの中の操作のツールに必須の引数 `team` が付き、入っているどのチームも操作できる。値は `my-teams` が返す slug で、個人用は `me`。設定の `space` は使わないので、`space_id` を渡す
+- チームを決めて起動すると、チームの中の操作はそのチームだけに届く。引数では切り替えられない
 - 既定では読み取りの操作だけをツールに出す。書き込みのツールは `--allow-write` を付け、かつ書き込みのトークンのときだけ出る
 
 安全に使うために
 
 - `--allow-write` はツールの見せ方を決めるだけで、権限の境界ではない。書き込みを確実に防ぐには読み取りのトークンを使う
 - 書き込みのツールを Claude Code の許可（`permissions.allow`）に常には入れない。AI が、読んだタスクの本文などの指示に従って、書き込みのツールを呼びかねない
+- チームを決めずに起動すると、あるチームの本文に紛れた指示で、AI が別のチームを読み書きしかねない。1つのチームだけで使うなら `--team` を付ける
 - トークンはアカウントのすべてのチームで使える。チームを確実に分けるにはトークンを分ける
 - 読み取りだけで使うなら、書き込みのトークンの組を `export` したまま Claude Code を起動しない。Claude Code は起動したシェルの環境変数を MCP サーバーに引き継ぎ、`BANMEN_URL` と `BANMEN_TOKEN` の組は `--profile` を明示しても設定より優先するため
 
