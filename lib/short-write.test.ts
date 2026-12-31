@@ -155,6 +155,27 @@ describe('bop move', () => {
     assert.equal((await bop(['move', 'MAIN-1', '未着手'])).sent[0]?.[0], 'epic-status-set');
   });
 
+  test('done という名前のほかのステータスがあっても、done は完了に当てる。大小だけ違う名前は選ばせる', async () => {
+    const columns = {
+      columns: [
+        { id: 'a', name: 'Done', is_done: false },
+        { id: 'b', name: 'review', is_done: false },
+        { id: 'c', name: 'Review', is_done: false },
+        { id: 'z', name: '', is_done: true },
+      ],
+    };
+    for (const [status, column] of [
+      ['done', 'z'],
+      ['Done', 'z'],
+      ['Review', 'c'],
+    ] as const) {
+      const { sent } = await bop(['move', 'MAIN-3', status], { 'column-list': columns });
+      assert.equal((sent[0]?.[1] as Json).column_id, column);
+    }
+    const unclear = await bop(['move', 'MAIN-3', 'REVIEW'], { 'column-list': columns });
+    assert.deepEqual([unclear.code, unclear.sent], [2, []]);
+  });
+
   test('無いステータスは、何も変えずに使える名前を並べて 2', async () => {
     const result = await bop(['move', 'MAIN-3', '確認中']);
     assert.deepEqual([result.code, result.stdout, result.sent], [2, '', []]);
@@ -196,6 +217,8 @@ describe('bop comment と bop log', () => {
     const result = await bop(['comment', 'MAIN-3', '見た', '次へ']);
     assert.equal(result.stdout, 'Commented on MAIN-3  子 [2J\n');
     assert.deepEqual(result.sent, [['comment-create', { space_id: SPACE, subtask_id: 't3', body_md: '見た 次へ' }]]);
+    const indented = await bop(['comment', 'MAIN-3', '--', '    code\n', '--json']);
+    assert.equal((indented.sent[0]?.[1] as Json).body_md, '    code\n --json');
     for (const args of [['MAIN-2', '文'], ['MAIN-3'], ['MAIN-3', ' ']]) {
       const refused = await bop(['comment', ...args]);
       assert.deepEqual([args, refused.code, refused.sent], [args, 2, []]);
@@ -241,6 +264,32 @@ describe('bop comment と bop log', () => {
 });
 
 describe('書くコマンドに共通の決まり', () => {
+  test('書けているかもしれない誤りのときだけ、確かめるよう伝える。--json では JSON だけを出す', async () => {
+    const note = 'The change may have been saved.';
+    const failed = (status: number) => ({ status, body: { error: { code: 'x', message: 'x' } } });
+    for (const [reply, code, expected] of [
+      [failed(503), 1, true],
+      [new TypeError('fetch failed'), 3, true],
+      [failed(409), 1, false],
+    ] as const) {
+      const result = await bop(['new', '題'], { 'story-create': reply });
+      assert.deepEqual([result.code, result.stderr.includes(note), result.sent.length], [code, expected, 1]);
+      const json = await bop(['new', '題', '--json'], { 'story-create': reply });
+      assert.doesNotThrow(() => JSON.parse(json.stderr));
+    }
+    // 読む途中の失敗は、何も書いていない
+    const reading = await bop(['done', 'MAIN-3'], { 'issue-search': failed(503) });
+    assert.deepEqual([reading.code, reading.stderr.includes(note)], [1, false]);
+  });
+
+  test('--mine で自分の ID を引けないチームでは、書かずに 2', async () => {
+    const result = await bop(['new', '題', '--mine', '--space', SPACE], {
+      'my-spaces': { teams: [], omitted_teams: 1, failed_teams: [] },
+    });
+    assert.deepEqual([result.code, result.sent], [2, []]);
+    assert.match(result.stderr, /without --mine/);
+  });
+
   const cases: [string[], string][] = [
     [['new', '題'], 'story-create'],
     [['move', 'MAIN-3', '未着手'], 'subtask-status-set'],

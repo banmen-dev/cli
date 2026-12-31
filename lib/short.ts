@@ -89,7 +89,10 @@ function parse(args: readonly string[], command: ShortCommand): Parsed {
       const value = args[++i];
       if (value === undefined || value.startsWith('--')) throw usage(`--${name} needs a value`);
       parsed.values.set(name, value);
-    } else throw usage(`unknown option --${cleanLine(name)} (usage: ${command.usage})`);
+    } else
+      throw usage(
+        `unknown option --${cleanLine(name)} (usage: ${command.usage}; put -- before words that start with a hyphen)`,
+      );
   }
   if (command.everySpace && parsed.values.has('space'))
     throw usage('this command looks in all your spaces and does not take --space');
@@ -127,7 +130,7 @@ function withoutColumn(head: string[], rows: Cell[][], name: string): [string[],
 const isSame = (rows: Cell[][], at: number) => new Set(rows.map((row) => row[at])).size <= 1;
 
 // my-spaces から、今のチームの行を引く
-async function teamRowOf(context: Context): Promise<Json | undefined> {
+async function teamRowOf(context: Context, omittedHint: string): Promise<Json | undefined> {
   const { team } = context.connection;
   if (!team) throw usage(TEAM_REQUIRED);
   if (team === 'me') throw usage(AMBIGUOUS_TEAM);
@@ -138,13 +141,13 @@ async function teamRowOf(context: Context): Promise<Json | undefined> {
   if (row === undefined && listOf(body, 'failed_teams').some((item) => item.slug === slug))
     throw new CliError('invalid_response', 'the server could not read the spaces of this team (try again)');
   if (row === undefined && typeof body.omitted_teams === 'number' && body.omitted_teams > 0)
-    throw usage('cannot look up the spaces of this team (give the UUID of the space with --space)');
+    throw usage(`cannot look up this team because you are in too many teams (${omittedHint})`);
   return row;
 }
 
 // そのチームでの自分のユーザーの ID
 export async function meIdOf(context: Context): Promise<string> {
-  const id = (await teamRowOf(context))?.me_id;
+  const id = (await teamRowOf(context, 'run it without --mine'))?.me_id;
   if (typeof id !== 'string') throw usage('you do not belong to this team');
   return id;
 }
@@ -154,7 +157,7 @@ export async function spaceIdOf(context: Context): Promise<string> {
   // 空の値は未設定と同じ
   const wanted = context.connection.space || undefined;
   if (wanted !== undefined && UUID.test(wanted)) return wanted;
-  const row = await teamRowOf(context);
+  const row = await teamRowOf(context, 'give the UUID of the space with --space');
   const spaces = row === undefined ? [] : listOf(row, 'spaces');
   const names = spaces.map((space) => textOf(space.space_slug) ?? String(space.id));
   const found =
@@ -505,14 +508,26 @@ async function runCommand(command: ShortCommand, args: readonly string[], deps: 
       const selected = await (loading ??= load());
       const operation = selected.prepared.get(name)!;
       if (operation.scope !== 'outside' && !connection.team) throw usage(TEAM_REQUIRED);
-      const body = await callOperation(deps, connection, operation, { ...input }, selected.catalogVersion);
-      if (!isJson(body)) throw new CliError('invalid_response', 'the response is not a JSON object');
-      return body;
+      try {
+        const body = await callOperation(deps, connection, operation, { ...input }, selected.catalogVersion);
+        if (!isJson(body)) throw new CliError('invalid_response', 'the response is not a JSON object');
+        return body;
+      } catch (error) {
+        if (operation.mode === 'write' && isUncertain(error)) maybeSaved.add(error as object);
+        throw error;
+      }
     },
     print: (text) => deps.stdout(text + '\n'),
     printJson: (body) => deps.stdout(JSON.stringify(body, null, 2) + '\n'),
   });
 }
+
+// 書き込みを送った後の誤りで、書けているかもしれないもの（つながらない、5xx、応答が読めない）
+const maybeSaved = new WeakSet<object>();
+const isUncertain = (error: unknown): boolean =>
+  error instanceof ApiCliError
+    ? Number((JSON.parse(error.output) as Json).status) >= 500
+    : error instanceof CliError && ['connection_failed', 'invalid_response'].includes(error.code);
 
 // 人に見せる誤り。code は JSON と同じものを括弧に入れる
 function errorText(error: unknown): string {
@@ -552,6 +567,8 @@ export async function shortCommand(name: string, args: readonly string[], deps: 
     const json = flags.includes('--json');
     const report = reportOf(error);
     deps.stderr((json ? report.text : errorText(error)) + '\n');
+    if (!json && typeof error === 'object' && error !== null && maybeSaved.has(error))
+      deps.stderr('The change may have been saved. Check before you run this again.\n');
     return report.exitCode;
   }
 }

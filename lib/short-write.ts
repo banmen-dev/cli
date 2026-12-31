@@ -33,8 +33,9 @@ function dateValue(context: Context, name: string): string | undefined {
 // 最初の語を課題 ID、残りを空白でつないだ1つの文として読む
 function keyAndText(context: Context, command: ShortCommand): [string, string] {
   const [key, ...words] = context.positional;
-  const text = words.join(' ').trim();
-  if (key === undefined || text === '') throw usage(`usage: ${command.usage}`);
+  // 字下げに意味のある本文があるので、前後の空白は空かどうかを見るだけにする
+  const text = words.join(' ');
+  if (key === undefined || text.trim() === '') throw usage(`usage: ${command.usage}`);
   return [key, text];
 }
 
@@ -76,8 +77,8 @@ const create: ShortCommand = {
     if (context.json) return context.printJson(body);
     const created = objectOf(subtask ? body.subtask : body.story);
     // 書き込みは済んでいるので、応答の形が違っても失敗とは言わない
-    const parts = [textOf(created?.issue_key), cleanLine(textOf(created?.title) ?? title)];
-    context.print(`Created ${parts.filter((part) => part !== undefined).join('  ')}`);
+    const parts = [textOf(created?.issue_key), textOf(created?.title) ?? title];
+    context.print(`Created ${cleanLine(parts.filter((part) => part !== undefined).join('  '))}`);
   },
 };
 
@@ -94,9 +95,13 @@ const move: ShortCommand = {
     // 完了のステータスは名前を持たない（column-list の name が空）ので、done で指す
     const nameOf = (column: Record<string, unknown>) =>
       column.is_done === true ? 'done' : (textOf(column.name) ?? '');
-    const wanted = status.toLowerCase();
+    const wanted = status.trim().toLowerCase();
+    const matches = columns.filter((item) => nameOf(item).toLowerCase() === wanted);
+    // 同じ名前のステータスがあっても、done は完了に当てる。大文字と小文字だけが違う名前は、同じ書き方のものを選ぶ
     const column =
-      columns.find((item) => nameOf(item) === status) ?? columns.find((item) => nameOf(item).toLowerCase() === wanted);
+      matches.length > 1
+        ? matches.find((item) => (wanted === 'done' ? item.is_done === true : nameOf(item) === status.trim()))
+        : matches[0];
     if (column === undefined)
       throw usage(`no status "${status}" in this space (choose from ${columns.map(nameOf).join(', ')})`);
     if (typeof column.id !== 'string') throw new CliError('invalid_response', 'the statuses have an invalid shape');
