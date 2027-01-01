@@ -5,7 +5,16 @@ import { SHORT_COMMANDS, helpText, shortCommand } from './short.ts';
 import { VERSION } from './version.ts';
 import type { Terminal } from './view.ts';
 
-export type Profile = { url?: string; token?: string; team?: string; space?: string };
+// login は、token が banmen login で得たものであることの印。貼り付けたトークンには付けない。url は出したサーバー、
+// token_id はトークンのハッシュの先頭（印を知らない前のバージョンが token だけを書き換えたら、合わなくなる）。
+// 知らない項目は読み飛ばすので、前のバージョンの banmen もこの設定を読める
+export type Profile = {
+  url?: string;
+  token?: string;
+  login?: { url: string; scope: 'read' | 'write'; expires_at: string; token_id: string };
+  team?: string;
+  space?: string;
+};
 
 export type Config = { default_profile?: string; profiles: Record<string, Profile> };
 
@@ -65,18 +74,29 @@ export async function main(argv: string[], deps: CliDeps): Promise<number> {
     throw usage(unknownCommand(command));
   } catch (error) {
     const report = reportOf(error);
-    deps.stderr(report.text + '\n');
+    const hint = loginHint(error, deps);
+    deps.stderr((hint === undefined ? report.text : JSON.stringify({ ...JSON.parse(report.text), hint })) + '\n');
     return report.exitCode;
   }
 }
 
+// Banmen のサーバーがトークンを断ったとき（401 の unauthenticated）の案内。環境変数のトークンはログインし直しても替わらないので、案内しない
+export function loginHint(error: unknown, deps: Pick<CliDeps, 'env'>): string | undefined {
+  if (!(error instanceof ApiCliError) || deps.env.BANMEN_TOKEN) return undefined;
+  const { status, error: detail } = JSON.parse(error.output) as { status?: unknown; error?: unknown };
+  return status === 401 && isRecord(detail) && detail.code === 'unauthenticated'
+    ? 'the token no longer works; run "banmen login"'
+    : undefined;
+}
+
 const VERSION_COMMANDS = ['version', '--version', '-v', '-V'];
 
-// ops、call、config、update、uninstall、mcp、version、licenses の --help の文。使い方を求めていなければ undefined。
-// トークンと設定を読まず、何も送らない。banmen.ts は、update、uninstall、mcp を直に走らせる前にこれを見る
+// ops、call、config、login、logout、update、uninstall、mcp、version、licenses の --help の文。使い方を求めていなければ undefined。
+// トークンと設定を読まず、何も送らない。banmen.ts は、login、logout、update、uninstall、mcp を直に走らせる前にこれを見る
 export function helpPageOf(argv: readonly string[]): string | undefined {
   const [command = '', ...args] = argv;
-  if (!Object.hasOwn(PAGES, command) || !wantsHelp(args, ['json', 'allow-write', 'purge'])) return undefined;
+  if (!Object.hasOwn(PAGES, command) || !wantsHelp(args, ['json', 'allow-write', 'purge', 'no-browser']))
+    return undefined;
   return pageText(PAGES[command]!);
 }
 
@@ -125,7 +145,13 @@ export type JsonSchema = {
 };
 
 export type CliErrorCode =
-  'usage' | 'connection_failed' | 'invalid_response' | 'not_found' | 'update_failed' | 'uninstall_failed';
+  | 'usage'
+  | 'connection_failed'
+  | 'invalid_response'
+  | 'not_found'
+  | 'update_failed'
+  | 'uninstall_failed'
+  | 'login_failed';
 export class CliError extends Error {
   readonly code: CliErrorCode;
   constructor(code: CliErrorCode, message: string) {
@@ -141,15 +167,15 @@ export class ApiCliError extends Error {
   }
 }
 export const usage = (message: string) => new CliError('usage', message);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
 export const UNLISTED_OPERATION = 'operation not in the list (it does not exist, or this token cannot call it)';
 const URL_MESSAGE = 'invalid url (http or https, no credentials; http only for localhost)';
 // 接続先の名前にできない。オブジェクトの組み込みの項目を引かないため
 const FORBIDDEN_PROFILE_NAMES = ['__proto__', 'constructor', 'prototype'];
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
-const HEADER_SAFE_TOKEN = /^[\x21-\x7e]+$/;
+export const HEADER_SAFE_TOKEN = /^[\x21-\x7e]+$/;
 // 0x10、0b11、Infinity、先頭の + や末尾の . を数にしない
 const NUMBER_PATTERN = /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/;
 
@@ -162,7 +188,7 @@ const settingEnvOf = (deps: CliDeps, setting: 'TEAM' | 'SPACE' | 'PROFILE'): str
   envOf(deps, `BANMEN_${setting}`);
 
 // 設定ファイルが読めない（壊れた JSON など）のはサーバーへ送る前の誤り。元の message には設定の中身（トークン）が入りうるので使わない
-async function readConfig(deps: CliDeps): Promise<Config | undefined> {
+export async function readConfig(deps: CliDeps): Promise<Config | undefined> {
   let config: unknown;
   try {
     config = await deps.config.read();
@@ -175,7 +201,7 @@ async function readConfig(deps: CliDeps): Promise<Config | undefined> {
 }
 
 // 設定を書けないのもサーバーへ送る前の誤り。元の message には設定のパスや中身が入りうるので使わない
-async function writeConfig(deps: CliDeps, config: Config): Promise<void> {
+export async function writeConfig(deps: CliDeps, config: Config): Promise<void> {
   try {
     await deps.config.write(config);
   } catch {
@@ -183,7 +209,7 @@ async function writeConfig(deps: CliDeps, config: Config): Promise<void> {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // { default_profile?, profiles: { <名前>: { url?, token?, team?, space? } } } の形か。項目は文字列に限り、名前に組み込みの項目の名前は使えない
@@ -203,10 +229,10 @@ function checkedProfileName(name: string): string {
   return name;
 }
 
-const hasProfile = (config: Config, name: string) => Object.hasOwn(config.profiles, name);
+export const hasProfile = (config: Config, name: string) => Object.hasOwn(config.profiles, name);
 
 // message に URL を入れない（認証情報が入りうる）
-function checkedUrl(raw: string): string {
+export function checkedUrl(raw: string): string {
   let url: URL;
   try {
     url = new URL(raw);
@@ -229,7 +255,7 @@ function configKeyOf(word: string | undefined, action: string): (typeof CONFIG_K
 }
 
 // 読み書きする接続先。どこにも名前が無ければ main で、main は無くてもよい
-function configTargetOf(options: Options, config: Config, deps: CliDeps): { name: string; named: boolean } {
+export function configTargetOf(options: Options, config: Config, deps: CliDeps): { name: string; named: boolean } {
   const named = options.profile ?? settingEnvOf(deps, 'PROFILE') ?? (config.default_profile || undefined);
   return { name: checkedProfileName(named ?? 'main'), named: named !== undefined };
 }
@@ -260,6 +286,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     const next = structuredClone(config);
     if (!hasProfile(next, profileName)) next.profiles[profileName] = {};
     next.profiles[profileName]![key] = value;
+    if (key === 'token') delete next.profiles[profileName]!.login;
     await writeConfig(deps, next);
     return 0;
   }
@@ -281,6 +308,7 @@ async function configCommand(args: string[], deps: CliDeps): Promise<number> {
     if (value !== undefined) {
       const next = structuredClone(config);
       delete next.profiles[name]![key];
+      if (key === 'token') delete next.profiles[name]!.login;
       await writeConfig(deps, next);
     }
     return 0;
@@ -312,7 +340,7 @@ export function splitOption(arg: string): [name: string, value: string | undefin
 }
 
 // flags は値を取らないオプション。-- の後は、ハイフンで始まる語もそのまま受ける
-function optionsOf(
+export function optionsOf(
   args: readonly string[],
   flags: readonly string[] = [],
 ): { positional: string[]; options: Options; given: string[] } {
@@ -350,7 +378,7 @@ function optionsOf(
 // ops、call、config show はいつも JSON を出す。短いコマンドと同じ --json を付けても通す
 const JSON_FLAG = ['json'];
 
-async function jsonOf(response: Response): Promise<unknown> {
+export async function jsonOf(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {
@@ -521,7 +549,7 @@ export async function connectionOf(options: Options, deps: CliDeps): Promise<Con
   // 名指しした接続先が無いのは打ち間違いか消し忘れ。黙って既定の URL へ送らない。名指しの無い既定の main だけは無くてよい
   if (named !== undefined && profile === undefined) throw usage('the profile does not exist');
   const { url, token } = urlAndTokenOf(deps, profile);
-  if (!token) throw usage('a token is required');
+  if (!token) throw usage('a token is required (run "banmen login")');
   // 空白や改行を含む値は Authorization ヘッダーに置けず、fetch の誤りの message に値が入る。送る前に止める（値は出さない）
   if (!HEADER_SAFE_TOKEN.test(token))
     throw usage('the token has characters that cannot be used (whitespace, newlines, non-ASCII)');

@@ -1,6 +1,6 @@
 # banmen
 
-`banmen` は、[Banmen](https://banmen.ucan-lab.workers.dev) を API トークンで操作するコマンドラインのクライアント。
+`banmen` は、[Banmen](https://banmen.ucan-lab.workers.dev) を操作するコマンドラインのクライアント。`banmen login` でブラウザから許可すると使い始められる。
 
 - よく使う操作には `banmen today` のような短いコマンドがあり、結果を表や文で読める（「短いコマンド」）
 - ほかの操作は `banmen call` で呼ぶ。`banmen call` は操作の定義を持たない。サーバーの `operation-list` で操作の一覧を取り、その JSON Schema から入力を作る。取った一覧はキャッシュする（「操作の一覧のキャッシュ」）
@@ -14,7 +14,7 @@ macOS と Linux（x64、arm64）のターミナルで次の1行を実行する�
 
 ```bash
 curl -fsSL https://github.com/banmen-dev/cli/releases/latest/download/install.sh | sh
-banmen --version
+banmen login
 ```
 
 `install.sh` の動き
@@ -84,7 +84,7 @@ node banmen.ts --version
 
 ## 設定
 
-API トークンは Banmen の画面で作る。トークンの持ち主が画面で現在の規約に同意するまで、`me` と `consent-status` 以外の呼び出しは 403 の `terms_required` になる。
+トークンは、`banmen login` で受け取る（下の「ログイン」）。Banmen の画面で作った API トークンを貼ることもできる。トークンの持ち主が画面で現在の規約に同意するまで、`me` と `consent-status` 以外の呼び出しは 403 の `terms_required` になる。
 
 ```bash
 printf '%s\n' '<API トークン>' | banmen config set token   # トークンは標準入力から読む（引数では受けない）
@@ -94,6 +94,47 @@ banmen config show                                          # トークンを伏
 banmen config get team                                      # 1つの項目を出す
 banmen config unset space                                   # 1つの項目を消す
 ```
+
+### ログイン
+
+```bash
+banmen login                # ブラウザで許可し、トークンを設定に保存する
+banmen login --no-browser   # 出てきた URL を好きなブラウザで開き、画面のコードを貼る
+banmen logout               # トークンをサーバーで取り消し、設定から消す
+```
+
+```
+$ banmen login
+Opening your browser to log in to Banmen.
+If it does not open, visit: https://banmen.ucan-lab.workers.dev/connect/cli#...
+Waiting for approval...
+Logged in (profile main, read-only, expires 2027-03-31)
+```
+
+`banmen login`
+
+- 開いた画面で、トークンの名前と範囲（読み取りか書き込み）を選んで許可する。受け取るのは画面で作るものと同じ API トークンで、Banmen の「AI・API 連携」の一覧に出る
+- 期限は90日。自動では延びないので、切れたらもう一度 `banmen login` を実行する
+- ログインし直すと、前に `banmen login` で得たトークンは取り消す。貼り付けたトークンは取り消さず、有効なままだと知らせる
+- `--profile <名前>` の接続先に保存する。無ければ作る。ほかのサーバーへログインするときは、先に `banmen config set url <URL>` で接続先を決める
+- 許可は `127.0.0.1` で10分まで待つ。SSH でつないでいるときは、手元のブラウザから届かないので、自分で `--no-browser` の形にする。WSL などでブラウザから戻れないときも `--no-browser` を使う
+- `BANMEN_URL` か `BANMEN_TOKEN` があると、保存したトークンより優先されるので、ブラウザを開く前に使い方のエラー（2）で止まる
+
+`banmen logout`
+
+- `banmen login` で得たトークンを取り消してから、設定から消す。つながらないときは、設定を残して止まる
+- 取り消しの送り先は、トークンを出したサーバー。後から接続先の URL を変えていても、新しい接続先へは送らない
+- 貼り付けたトークンは設定から消すだけで、無効にならない。無効にするには Banmen の画面で操作する
+- トークンが無くても成功にする
+
+どちらも結果を文で出し、`--json` を付けると JSON で出す（ログインは `profile`、`url`、`scope`、`expires_at`、ログアウトは `profile`、`logged_out`、`revoked`）。経過の案内は標準エラーに出す。
+
+`banmen mcp` で使うとき
+
+- 書き込みのツールを使うには、許可の画面で「書き込み」を選び、`--allow-write` を付けて起動する
+- 動いている `banmen mcp` は前のトークンのまま。ログインし直したら、AI のツールで `banmen mcp` を起動し直す
+
+### 接続先と保存先
 
 接続先
 
@@ -106,7 +147,7 @@ banmen config unset space                                   # 1つの項目を�
 項目の読み取りと削除（どちらも `--profile` で接続先を選べる）
 
 - `banmen config get <項目>` は設定ファイルの値だけを出し、環境変数は見ない。項目が無ければ `not_found`（終了コード 1）。トークンは出さない
-- `banmen config unset <項目>` は項目を消す。もう無くても成功にする。`unset token` はこの端末の設定から消すだけで、トークンは無効にならない
+- `banmen config unset <項目>` は項目を消す。もう無くても成功にする。`unset token` はこの端末の設定から消すだけで、トークンは無効にならない（`banmen login` で得たトークンは `banmen logout` で無効にできる）
 
 保存先
 
@@ -286,16 +327,18 @@ banmen mcp --team /me
 
 | 結果 | 出力 | 終了コード |
 | --- | --- | --- |
-| 成功 | 標準出力に JSON（短いコマンド、`banmen update`、`banmen uninstall` は `--json` のとき。付けなければ表か文） | 0 |
+| 成功 | 標準出力に JSON（短いコマンド、`banmen login`、`banmen logout`、`banmen update`、`banmen uninstall` は `--json` のとき。付けなければ表か文） | 0 |
 | API のエラー、応答の形が不正（`invalid_response`） | 標準エラーに `{"status", "error", "cf_ray"}`（下の「エラーの原因を追う」） | 1 |
 | 使い方のエラー（対象の操作を送る前のエラー） | 標準エラーに `{"error": {"code": "usage", …}}` | 2 |
 | `banmen update` の失敗（`update_failed`） | 標準エラーに `{"error": {"code": "update_failed", …}}` | 1 |
+| `banmen login` の失敗（`login_failed`）。断った、10分待っても許可が無い、コードが使えない、サーバーが対応していない | 標準エラーに `{"error": {"code": "login_failed", …}}` | 1 |
 | `banmen uninstall` の失敗（`uninstall_failed`） | 標準エラーに `{"error": {"code": "uninstall_failed", …}}` | 1 |
 | 課題 ID の課題が無い（短いコマンド）、設定の項目が無い（`banmen config get`）（`not_found`） | 標準エラーに `{"error": {"code": "not_found", …}}` | 1 |
 | つながらない（`connection_failed`） | 標準エラーに `{"error": {"code": "connection_failed", …}}` | 3 |
 
-- 短いコマンドのエラーは `--json` を付けたときだけ上の JSON で出す。付けなければ `Error: <message> (<code>)` の文で出す。API のエラーは括弧に `status` も入り、項目ごとの理由と `cf_ray` の行が続く。終了コードはどちらも同じ
+- 短いコマンドと `banmen login`、`banmen logout` のエラーは `--json` を付けたときだけ上の JSON で出す。付けなければ `Error: <message> (<code>)` の文で出す。API のエラーは括弧に `status` も入り、項目ごとの理由と `cf_ray` の行が続く。終了コードはどちらも同じ
 - 表の見出し、エラーの `message`、`install.sh` の案内は英語で出す。サーバーが返す操作の説明（`description`）は、サーバーの文のまま出す
+- トークンが使えなくなったとき（401 の `unauthenticated`）は `banmen login` を案内する。文では1行足し、`banmen call`、`banmen ops` の JSON では `hint` に入れる。`BANMEN_TOKEN` を使っているときは案内しない
 - `message` の文は変わりうるので、呼び出し側は `code` と終了コードで分岐する
 - どの出力にもトークンと設定の中身を出さない
 
@@ -390,7 +433,7 @@ Kept /home/aoba/.config/banmen/config.json (it can hold your API token). To dele
 
 - いま動いている `banmen`（シンボリックリンクから呼んだときは、その先の実体）と、`install.sh` が隣に置いた `bop` のリンクを消す。ほかの場所のリンクは残る
 - `BANMEN_INSTALL_DIR` は見ない。別の場所にも入れてあれば、そちらは残る
-- 設定ファイルはトークンを持つので、`--purge` を付けない限り残し、場所を表示する。`--purge` で消しても、トークンは無効にならない。無効にするには Banmen の画面で操作する
+- 設定ファイルはトークンを持つので、`--purge` を付けない限り残し、場所を表示する。`--purge` で消しても、トークンは無効にならない。無効にするには、消す前に `banmen logout` を実行するか、Banmen の画面で操作する
 - 設定やキャッシュを置く `banmen` のディレクトリは空になったときだけ消す
 
 手で消すもの
@@ -434,7 +477,7 @@ pnpm format:check   # 直すときは pnpm format
 BANMEN_URL=http://localhost:5173 BANMEN_TOKEN=<手元のトークン> BANMEN_TEAM=<チーム> pnpm -s banmen ops
 ```
 
-`package.json` の `exports` は `lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts` を公開する。Banmen のサーバーのテストが、CLI と API の食い違いを見つけるために使う。このテストは、この CLI をタグで固定して取り込み、Workers の実行環境から本物の API の fetch を渡して呼ぶ。そのため、この3つは node の組み込みを直接 import しない。
+`package.json` の `exports` は `lib/login.ts`、`lib/main.ts`、`lib/mcp-server.ts`、`lib/mcp-tools.ts` を公開する。Banmen のサーバーのテストが、CLI と API の食い違いを見つけるために使う。このテストは、この CLI をタグで固定して取り込み、Workers の実行環境から本物の API の fetch を渡して呼ぶ。そのため、この4つは node の組み込みを直接 import しない。
 
 ### 単体バイナリ
 

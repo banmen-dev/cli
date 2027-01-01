@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import { fileCatalogStore } from './lib/catalog-file.ts';
 import { fileConfigStore } from './lib/config-file.ts';
+import { runLogin, runLogout } from './lib/login.ts';
+import { loginTerminal } from './lib/login-terminal.ts';
 import { CliError, helpPageOf, main, reportOf, type CliDeps } from './lib/main.ts';
 import { claimCheck, installedBinary } from './lib/update-files.ts';
 import { runUninstall } from './lib/uninstall.ts';
@@ -84,6 +86,12 @@ if (runsMcp) {
   // SDK は banmen mcp のときだけ読む（ほかのコマンドの起動を遅くしない）
   const { runMcp } = await import('./lib/mcp-server.ts');
   process.exitCode = await runMcp(argv.slice(1), deps);
+} else if (argv[0] === 'login' && !wantsPage) {
+  process.exitCode = await runLogin(argv.slice(1), { ...deps, ...loginTerminal(process.env) });
+  // 貼り付けを待った標準入力が開いたままだと、終わらない
+  process.stdin.destroy();
+} else if (argv[0] === 'logout' && !wantsPage) {
+  process.exitCode = await runLogout(argv.slice(1), deps);
 } else if (argv[0] === 'update' && !wantsPage) {
   process.exitCode = await runUpdate(argv.slice(1), updateDeps);
 } else if (argv[0] === 'uninstall' && !wantsPage) {

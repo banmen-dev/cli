@@ -21,9 +21,9 @@ function specifiersOf(source: string): string[] {
   return [...source.matchAll(pattern)].map((match) => match[1]!);
 }
 
-const EXPORTED = ['lib/main.ts', 'lib/mcp-server.ts', 'lib/mcp-tools.ts'];
+const EXPORTED = ['lib/login.ts', 'lib/main.ts', 'lib/mcp-server.ts', 'lib/mcp-tools.ts'];
 
-test('package.json の exports は、Banmen のテストが引く3つのファイルだけを出す', () => {
+test('package.json の exports は、Banmen のテストが引く4つのファイルだけを出す', () => {
   const pkg = JSON.parse(readFileSync(join(cliDir, 'package.json'), 'utf8')) as { exports: Record<string, string> };
   assert.deepEqual(pkg.exports, Object.fromEntries(EXPORTED.map((path) => [`./${path}`, `./${path}`])));
 });
@@ -31,7 +31,7 @@ test('package.json の exports は、Banmen のテストが引く3つのファ�
 // main.ts が取り込み、一緒に Workers の実行環境に入るもの
 const INCLUDED = ['lib/help.ts', 'lib/short-write.ts', 'lib/short.ts', 'lib/version.ts', 'lib/view.ts'];
 
-test('exports の3つと、それが取り込むファイルは node の組み込みを直に import しない', () => {
+test('exports の4つと、それが取り込むファイルは node の組み込みを直に import しない', () => {
   for (const path of [...EXPORTED, ...INCLUDED]) {
     for (const specifier of specifiersOf(readFileSync(join(cliDir, path), 'utf8'))) {
       assert.ok(!specifier.startsWith('node:'), `${path} が ${specifier} を import している`);

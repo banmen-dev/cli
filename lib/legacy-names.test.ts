@@ -83,7 +83,7 @@ describe('SG_URL と SG_TOKEN', () => {
     const result = await run(['ops'], LEGACY_PAIR);
     assert.equal(result.code, 2);
     assert.equal(result.stdout, '');
-    assert.equal(usageMessageOf(result.stderr), 'a token is required');
+    assert.equal(usageMessageOf(result.stderr), 'a token is required (run "banmen login")');
     assert.deepEqual(result.calls, []);
     assert.ok(!result.stderr.includes(TOKEN_OLD));
   });
@@ -149,7 +149,7 @@ describe('旧名の注意', () => {
     const { stdout, stderr } = w.output();
     assert.equal(code, 2);
     assert.equal(stdout, '');
-    assert.equal(usageMessageOf(stderr), 'a token is required');
+    assert.equal(usageMessageOf(stderr), 'a token is required (run "banmen login")');
     assert.deepEqual(w.calls, []);
   });
 });
