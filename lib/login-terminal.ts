@@ -1,5 +1,5 @@
 // banmen login が端末に触れる所。ブラウザを開く、127.0.0.1 で返事を待つ、貼り付けたコードを読む
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { hostname } from 'node:os';
@@ -21,8 +21,16 @@ function openersOf(env: Env): [file: string, ...args: string[]][] {
 
 const opens = (file: string, args: string[]) =>
   new Promise<boolean>((resolve) => {
-    const child = spawn(file, args, { stdio: 'ignore', detached: true });
-    const timer = setTimeout(() => resolve(true), OPEN_TIMEOUT_MS);
+    // 起動できないファイルで、Bun の spawn は error を出さずに投げる
+    let child: ChildProcess;
+    try {
+      child = spawn(file, args, { stdio: 'ignore', detached: true });
+    } catch {
+      resolve(false);
+      return;
+    }
+    // ログインが先に終わったら、この時間を待たずに banmen を終える
+    const timer = setTimeout(() => resolve(true), OPEN_TIMEOUT_MS).unref();
     const finish = (opened: boolean) => {
       clearTimeout(timer);
       resolve(opened);
@@ -39,8 +47,9 @@ async function openBrowser(url: string, env: Env): Promise<boolean> {
 
 const listen: LoginDeps['listen'] = (answer) =>
   new Promise((resolve) => {
+    // 閉じた後に届き終わった要求にも答えるので、ポートは待ち始めたときに控える
+    let port: number | undefined;
     const server = createServer((request, response) => {
-      const { port } = server.address() as AddressInfo;
       // 別の名前で 127.0.0.1 を引かせたページからの要求は受けない
       const { status, location } =
         request.method === 'GET' && request.headers.host === `127.0.0.1:${port}`
@@ -55,15 +64,16 @@ const listen: LoginDeps['listen'] = (answer) =>
       response.end();
     });
     server.on('error', () => resolve(undefined));
-    server.listen(0, '127.0.0.1', () =>
+    server.listen(0, '127.0.0.1', () => {
+      port = (server.address() as AddressInfo).port;
       resolve({
-        port: (server.address() as AddressInfo).port,
+        port,
         close: () => {
           server.close();
           setTimeout(() => server.closeAllConnections(), CLOSE_DELAY_MS).unref();
         },
-      }),
-    );
+      });
+    });
   });
 
 async function* linesOf(input: AsyncIterable<Uint8Array | string>): AsyncGenerator<string, undefined> {

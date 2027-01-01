@@ -2,8 +2,11 @@
 // 入口からの通しは login-entry.test.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
 import { describe, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { loginTerminal } from './login-terminal.ts';
 import { runLogin, runLogout, type LoginDeps } from './login.ts';
 import { DEFAULT_URL, main, type Config } from './main.ts';
@@ -13,7 +16,13 @@ const TOKEN = `bnp_${'N'.repeat(43)}`;
 const OLD_TOKEN = `bnp_${'O'.repeat(43)}`;
 const PASTED_TOKEN = `bnp_${'P'.repeat(43)}`;
 const EXPIRES = '2027-03-31T03:00:00.000Z';
-const LOGIN = { scope: 'read', expires_at: EXPIRES } as const;
+const markOf = (token: string, url = DEFAULT_URL) =>
+  ({
+    url,
+    scope: 'read',
+    expires_at: EXPIRES,
+    token_id: createHash('sha256').update(token).digest('base64url').slice(0, 16),
+  }) as const;
 
 type Call = { url: string; authorization: string | null; body: Record<string, unknown> };
 type Reply = { status: number; body: unknown } | 'offline';
@@ -126,7 +135,7 @@ describe('banmen login', () => {
     const result = await run('login', []);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.stdout, 'Logged in (profile main, read-only, expires 2027-03-31)\n');
-    assert.deepEqual(result.config, { profiles: { main: { token: TOKEN, login: LOGIN } } });
+    assert.deepEqual(result.config, { profiles: { main: { token: TOKEN, login: markOf(TOKEN) } } });
     assert.deepEqual(result.visits, [{ status: 302, location: `${DEFAULT_URL}/connect/cli#done` }]);
     const [page, hash] = result.pages[0]!.split('#');
     assert.equal(page, `${DEFAULT_URL}/connect/cli`);
@@ -166,10 +175,15 @@ describe('banmen login', () => {
   test('無い名前の --profile でも接続先を作り、ほかの設定は変えない', async () => {
     const config: Config = { default_profile: 'main', profiles: { main: { token: PASTED_TOKEN, team: 'aoba' } } };
     const result = await run('login', ['--profile', 'work', '--json'], { config });
-    assert.deepEqual(JSON.parse(result.stdout), { profile: 'work', url: DEFAULT_URL, ...LOGIN });
+    assert.deepEqual(JSON.parse(result.stdout), {
+      profile: 'work',
+      url: DEFAULT_URL,
+      scope: 'read',
+      expires_at: EXPIRES,
+    });
     assert.deepEqual(result.config, {
       default_profile: 'main',
-      profiles: { ...config.profiles, work: { token: TOKEN, login: LOGIN } },
+      profiles: { ...config.profiles, work: { token: TOKEN, login: markOf(TOKEN) } },
     });
   });
 
@@ -178,7 +192,11 @@ describe('banmen login', () => {
     const result = await run('login', [], { config: { profiles: { main: profile } } });
     assert.ok(result.pages[0]!.startsWith('http://localhost:5173/connect/cli#'));
     assert.ok(result.calls.every((call) => call.url === 'http://localhost:5173/api/cli-token'));
-    assert.deepEqual(result.config!.profiles.main, { ...profile, token: TOKEN, login: LOGIN });
+    assert.deepEqual(result.config!.profiles.main, {
+      ...profile,
+      token: TOKEN,
+      login: markOf(TOKEN, 'http://localhost:5173'),
+    });
   });
 
   for (const [name, args, options] of [
@@ -307,7 +325,7 @@ describe('banmen login', () => {
     ['交換の途中の切断', 'offline', 3, /connection_failed/],
   ] as [string, Reply, number, RegExp][])
     test(`${name}は ${code} で、前の設定を残す`, async () => {
-      const config: Config = { profiles: { main: { token: OLD_TOKEN, login: LOGIN } } };
+      const config: Config = { profiles: { main: { token: OLD_TOKEN, login: markOf(OLD_TOKEN) } } };
       const result = await run('login', [], { config, exchange });
       assert.equal(result.code, code);
       assert.match(result.stderr, message);
@@ -321,7 +339,7 @@ describe('banmen login', () => {
   });
 
   test('ログインし直すと、新しい方を保存してから、前にログインで得たトークンを取り消す', async () => {
-    const config: Config = { profiles: { main: { token: OLD_TOKEN, login: LOGIN } } };
+    const config: Config = { profiles: { main: { token: OLD_TOKEN, login: markOf(OLD_TOKEN) } } };
     const result = await run('login', [], { config });
     assert.deepEqual(revoked(result.calls), [`Bearer ${OLD_TOKEN}`]);
     assert.equal(result.config!.profiles.main!.token, TOKEN);
@@ -332,7 +350,7 @@ describe('banmen login', () => {
     const pasted = await run('login', [], { config: { profiles: { main: { token: PASTED_TOKEN } } } });
     assert.deepEqual(revoked(pasted.calls), []);
     const failing = await run('login', [], {
-      config: { profiles: { main: { token: OLD_TOKEN, login: LOGIN } } },
+      config: { profiles: { main: { token: OLD_TOKEN, login: markOf(OLD_TOKEN) } } },
       revoke: 'offline',
     });
     for (const result of [pasted, failing]) {
@@ -342,13 +360,39 @@ describe('banmen login', () => {
     }
   });
 
+  test('接続先の url を変えた後も、前のトークンは出したサーバーだけへ送って取り消す', async () => {
+    const config: Config = {
+      profiles: {
+        main: { url: 'https://new.example', token: OLD_TOKEN, login: markOf(OLD_TOKEN, 'https://old.example') },
+      },
+    };
+    const sent = (calls: Call[]) => calls.filter((call) => call.authorization !== null).map((call) => call.url);
+    const login = await run('login', [], { config });
+    assert.deepEqual(sent(login.calls), ['https://old.example/api/cli-token-revoke']);
+    assert.equal(login.config!.profiles.main!.login!.url, 'https://new.example');
+    const logout = await run('logout', [], { config });
+    assert.deepEqual(sent(logout.calls), ['https://old.example/api/cli-token-revoke']);
+  });
+
+  test('日本語のホストの接続先でも、ブラウザを終わりの画面へ移せる', async () => {
+    const result = await run('login', [], { config: { profiles: { main: { url: 'https://盤面.example' } } } });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.visits[0]!.location!, /^https:\/\/xn--[a-z0-9-]+\.example\/connect\/cli#done$/);
+  });
+
+  test('得たトークンを保存も取り消しもできなければ、画面で取り消すよう伝える', async () => {
+    const result = await run('login', [], { failWrite: true, revoke: 'offline' });
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /Revoke the newest token in Banmen/);
+  });
+
   test('待っている間に書き換わった設定を消さない', async () => {
     const result = await run('login', [], {
       meanwhile: () => ({ default_profile: 'work', profiles: { work: { team: 'kaede' }, main: { space: 's2' } } }),
     });
     assert.deepEqual(result.config, {
       default_profile: 'work',
-      profiles: { work: { team: 'kaede' }, main: { space: 's2', token: TOKEN, login: LOGIN } },
+      profiles: { work: { team: 'kaede' }, main: { space: 's2', token: TOKEN, login: markOf(TOKEN) } },
     });
   });
 
@@ -372,7 +416,14 @@ describe('banmen login', () => {
 
 describe('banmen logout', () => {
   const config: Config = {
-    profiles: { main: { url: 'https://banmen.example', token: OLD_TOKEN, login: LOGIN, team: 'aoba' } },
+    profiles: {
+      main: {
+        url: 'https://banmen.example',
+        token: OLD_TOKEN,
+        login: markOf(OLD_TOKEN, 'https://banmen.example'),
+        team: 'aoba',
+      },
+    },
   };
   const loggedOut = { profiles: { main: { url: 'https://banmen.example', team: 'aoba' } } };
 
@@ -407,6 +458,19 @@ describe('banmen logout', () => {
     assert.match(result.stdout, /still works until you revoke it in Banmen/);
   });
 
+  test('印が残っていても、トークンが書き換わっていれば貼り付けたものとして扱う', async () => {
+    const stale: Config = { profiles: { main: { token: PASTED_TOKEN, login: markOf(OLD_TOKEN) } } };
+    const result = await run('logout', ['--json'], { config: stale });
+    assert.deepEqual(JSON.parse(result.stdout), { profile: 'main', logged_out: true, revoked: false });
+    assert.deepEqual([result.calls, result.config], [[], { profiles: { main: {} } }]);
+  });
+
+  test('環境変数のトークンがあれば、そのトークンを使い続けると知らせる', async () => {
+    const result = await run('logout', [], { config, env: { BANMEN_TOKEN: PASTED_TOKEN } });
+    assert.equal(result.code, 0);
+    assert.match(result.stderr, /BANMEN_TOKEN is still set/);
+  });
+
   test('トークンが無ければ何もせず 0、無い名前の接続先は 2', async () => {
     const none = await run('logout', ['--json']);
     assert.deepEqual(JSON.parse(none.stdout), { profile: 'main', logged_out: false, revoked: false });
@@ -416,7 +480,7 @@ describe('banmen logout', () => {
 });
 
 describe('ログインの印と、ログインの案内', () => {
-  const profiles = { main: { token: OLD_TOKEN, login: LOGIN } };
+  const profiles = { main: { token: OLD_TOKEN, login: markOf(OLD_TOKEN) } };
   async function banmen(
     args: string[],
     options: { env?: Record<string, string>; stdin?: string; status?: number } = {},
@@ -438,7 +502,10 @@ describe('ログインの印と、ログインの案内', () => {
     const set = await banmen(['config', 'set', 'token'], { stdin: `${PASTED_TOKEN}\n` });
     assert.deepEqual(set.config.profiles.main, { token: PASTED_TOKEN });
     assert.deepEqual((await banmen(['config', 'unset', 'token'])).config.profiles.main, {});
-    assert.deepEqual((await banmen(['config', 'set', 'team', 'aoba'])).config.profiles.main!.login, LOGIN);
+    assert.deepEqual(
+      (await banmen(['config', 'set', 'team', 'aoba'])).config.profiles.main!.login,
+      profiles.main.login,
+    );
   });
 
   test('401 では banmen login を案内する。環境変数のトークンには案内しない', async () => {
@@ -450,5 +517,19 @@ describe('ログインの印と、ログインの案内', () => {
       ['call', 'me'],
     ])
       assert.doesNotMatch((await banmen(args, { env })).stderr, /banmen login/);
+  });
+});
+
+describe('127.0.0.1 の待ち受けと、ブラウザを開く所', () => {
+  test('閉じた後に届き終わった要求でも、落ちずに断る', async () => {
+    const server = (await loginTerminal({}).listen(() => ({ status: 404 })))!;
+    const socket = connect(server.port, '127.0.0.1');
+    await once(socket, 'connect');
+    socket.write('GET /callback HTTP/1.1\r\n');
+    await setTimeout(50);
+    server.close();
+    socket.write(`Host: 127.0.0.1:${server.port}\r\n\r\n`);
+    const [data] = (await once(socket, 'data')) as [Buffer];
+    assert.match(data.toString(), /^HTTP\/1\.1 404 /);
   });
 });

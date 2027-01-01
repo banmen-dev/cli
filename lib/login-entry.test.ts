@@ -102,6 +102,21 @@ test('ブラウザで許可してログインし、呼び出し、ログアウ�
   assert.match((await banmen(['ops'])).stderr, /a token is required \(run \\"banmen login\\"\)/);
 });
 
+test('ブラウザを開くコマンドが終わらなくても、許可が届いたらすぐ終わる', async () => {
+  await banmen(['config', 'set', 'url', url, '--profile', 'slow']);
+  const opener = readFileSync(join(dir, 'xdg-open'), 'utf8');
+  try {
+    for (const name of ['xdg-open', 'open'])
+      writeFileSync(join(dir, name), `${opener}setTimeout(() => {}, 8_000);\n`, { mode: 0o755 });
+    const startedAt = Date.now();
+    const login = await banmen(['login', '--profile', 'slow']);
+    assert.equal(login.code, 0, login.stderr);
+    assert.ok(Date.now() - startedAt < 2_800, `${Date.now() - startedAt} ms`);
+  } finally {
+    for (const name of ['xdg-open', 'open']) writeFileSync(join(dir, name), opener, { mode: 0o755 });
+  }
+});
+
 test('--no-browser は、標準入力のコードでログインし、開いたままの標準入力を待たずに終わる', async () => {
   await banmen(['config', 'set', 'url', url, '--profile', 'pasted']);
   const login = await banmen(['login', '--no-browser', '--profile', 'pasted'], `${CODE}\n`);

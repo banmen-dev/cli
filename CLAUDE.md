@@ -42,7 +42,7 @@ Node は `.node-version`、pnpm は `package.json` の `packageManager` のバ�
 - 短いコマンド（`lib/short.ts`、書くものは `lib/short-write.ts`）は、呼ぶ操作の名前と応答の項目を持つ。`--json` は操作の応答をそのまま出し、形を作り替えない。サーバーから来た文を端末に出すときは `lib/view.ts` を通す（制御文字を取り除く）
 - コマンドとオプションを足すときは `--help` の文も直す（短いコマンドは `ShortCommand` の `options`、ほかは `lib/help.ts` の `PAGES`）
 - 端末に新しくファイルを置くときは、`banmen uninstall` でも消す（キャッシュは `banmen.ts` の `caches` に足す）。トークンの入った設定は `--purge` のときだけ消す
-- `banmen login` の `127.0.0.1` の待ち受けは、`state` が自分の依頼と同じ返事だけを受ける。ログインで得たトークンには設定に `login` の印を付け、`banmen logout` は印のあるトークンだけをサーバーで取り消す。`token` を書き換えるコードは、印も消すか書き直す
+- `banmen login` の `127.0.0.1` の待ち受けは、`state` が自分の依頼と同じ返事だけを受ける。ログインで得たトークンには設定に `login` の印（出したサーバーの URL とトークンのハッシュの先頭を含む）を付け、`banmen logout` は印のあるトークンだけをサーバーで取り消す。`token` を書き換えるコードは、印も消すか書き直す
 - どの出力にもトークン、ログインのコード、設定の中身を出さない。誤りの message に URL やトークンを入れない
 - 配布済みの `banmen update`（0.8.0 までは `bop update`）は、`releases/latest` の転送先（`/releases/tag/v<バージョン>`）でバージョンを知り、そのバージョンの `install.sh` を `sh -c` で走らせる。渡すのは `BANMEN_INSTALL_DIR` と `BANMEN_VERSION` だけ（0.8.0 までは `BOP_INSTALL_DIR` と `BOP_VERSION`）。0.8.0 までのバージョンは、終わった後に同じ場所の `bop` の `--version` を読む。タグの形、資産の `install.sh` の名前、この環境変数の意味、`bop` を `banmen` へのリンクに替えること、失敗したら前の `banmen` を残すことを変えると、古い `banmen` が更新できなくなる
 - バージョンは `package.json` の `version` の1か所から読む（`lib/version.ts` が JSON の import で読む）。値はリリースのワークフローだけが書き、PR では変えない。`banmen update` の「もう最新」のテストは、正式なバージョンが書いてあるときだけ走る（リリースのワークフロー）

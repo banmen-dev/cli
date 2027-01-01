@@ -54,9 +54,11 @@ const base64url = (bytes: Uint8Array) =>
     .replaceAll('/', '_')
     .replaceAll('=', '');
 const randomText = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
-async function challengeOf(verifier: string): Promise<string> {
-  return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+// PKCE の S256 の code_challenge と、設定の印に置くトークンのハッシュに使う
+async function hashOf(text: string): Promise<string> {
+  return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
 }
+const tokenIdOf = async (token: string) => (await hashOf(token)).slice(0, 16);
 
 // 転送は追わない（コードとトークンを別のサーバーへ送らない）。fetch の誤りの message には送った値が入りうるので出さない
 async function post(deps: CliDeps, url: string, body: unknown, token?: string): Promise<Response> {
@@ -143,16 +145,19 @@ async function waitForBrowser(
     if (code !== null && CODE.test(code)) reply.resolve(code);
     else if (values.get('error') === 'access_denied') reply.reject(failed('the login was not approved'));
     else return { status: 400 };
-    return { status: 302, location: `${url}/connect/cli#done` };
+    // ヘッダーに置けるよう、日本語などを含むホストとパスを符号化する
+    return { status: 302, location: new URL(`${url}/connect/cli#done`).href };
   });
   if (server === undefined) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let waiting = true;
   try {
     const page = pageOf(url, { ...request, port: String(server.port) });
     deps.stderr(`Opening your browser to log in to Banmen.\nIf it does not open, visit: ${page}\n`);
     // 開くのを待つ間に返事が届くことがある
     void deps.openBrowser(page).then((opened) => {
-      if (!opened) deps.stderr('Could not open a browser. On another machine, use: banmen login --no-browser\n');
+      if (!opened && waiting)
+        deps.stderr('Could not open a browser. On another machine, use: banmen login --no-browser\n');
     });
     deps.stderr('Waiting for approval...\n');
     timer = setTimeout(
@@ -161,6 +166,7 @@ async function waitForBrowser(
     );
     return await reply.promise;
   } finally {
+    waiting = false;
     clearTimeout(timer);
     server.close();
   }
@@ -179,6 +185,15 @@ async function pastedCode(deps: LoginDeps, url: string, request: Record<string, 
   throw failed(`no code was given; ${AGAIN}`);
 }
 
+// ログインで得たトークンなら、出したサーバーで取り消して true を返す。接続先の url は後から変えられるので、印の url へ送る。
+// 貼り付けたトークンと、印がトークンと合わないものには、何もしない
+async function revokeOwn(deps: CliDeps, { token, login }: Profile): Promise<boolean> {
+  if (!token || !isRecord(login) || typeof login.url !== 'string' || login.token_id !== (await tokenIdOf(token)))
+    return false;
+  await revoke(deps, checkedUrl(login.url), token);
+  return true;
+}
+
 const urlOf = (profile: Profile | undefined) => checkedUrl(profile?.url || DEFAULT_URL);
 const profileOf = (config: Config, name: string) => (hasProfile(config, name) ? config.profiles[name] : undefined);
 
@@ -187,7 +202,8 @@ async function save(deps: CliDeps, name: string, url: string, issued: Issued): P
   const config = structuredClone((await readConfig(deps)) ?? { profiles: {} });
   const before = profileOf(config, name);
   if (urlOf(before) !== url) throw usage(`the url of the profile changed during the login; ${AGAIN}`);
-  const login = { scope: issued.scope, expires_at: issued.expires_at };
+  const { scope, expires_at } = issued;
+  const login = { url, scope, expires_at, token_id: await tokenIdOf(issued.token) };
   config.profiles[name] = { ...before, token: issued.token, login };
   await writeConfig(deps, config);
   return before;
@@ -215,7 +231,7 @@ async function login(args: readonly string[], deps: LoginDeps): Promise<string> 
 
   const verifier = randomText();
   const request = {
-    code_challenge: await challengeOf(verifier),
+    code_challenge: await hashOf(verifier),
     state: randomText(),
     ...(deps.device ? { device: deps.device } : {}),
   };
@@ -232,17 +248,13 @@ async function login(args: readonly string[], deps: LoginDeps): Promise<string> 
     before = await save(deps, name, url, issued);
   } catch (error) {
     // 使われないトークンをサーバーに残さない
-    await revoke(deps, url, issued.token).catch(() => {});
+    await revoke(deps, url, issued.token).catch(() =>
+      deps.stderr('The new token could not be saved or revoked. Revoke the newest token in Banmen.\n'),
+    );
     throw error;
   }
   if (before?.token && before.token !== issued.token) {
-    const revoked =
-      before.login !== undefined &&
-      HEADER_SAFE_TOKEN.test(before.token) &&
-      (await revoke(deps, url, before.token).then(
-        () => true,
-        () => false,
-      ));
+    const revoked = await revokeOwn(deps, before).catch(() => false);
     if (!revoked) deps.stderr('The previous token of this profile still works until you revoke it in Banmen.\n');
   }
   const { scope, expires_at } = issued;
@@ -260,8 +272,7 @@ async function logout(args: readonly string[], deps: CliDeps): Promise<string> {
   if (named && profile === undefined) throw usage('the profile does not exist');
   const token = profile?.token;
   // つながらないときは、ここで止まり、設定を残す（消すと、取り消せないままのトークンが残る）
-  const revoked = Boolean(token) && profile?.login !== undefined && HEADER_SAFE_TOKEN.test(token!);
-  if (revoked) await revoke(deps, urlOf(profile), token!);
+  const revoked = profile !== undefined && (await revokeOwn(deps, profile));
   if (token) {
     const next = structuredClone((await readConfig(deps)) ?? config);
     const target = profileOf(next, name);
@@ -272,6 +283,7 @@ async function logout(args: readonly string[], deps: CliDeps): Promise<string> {
       await writeConfig(deps, next);
     }
   }
+  if (deps.env.BANMEN_TOKEN) deps.stderr('BANMEN_TOKEN is still set, so banmen keeps using that token.\n');
   if (given.includes('json')) return JSON.stringify({ profile: name, logged_out: Boolean(token), revoked }, null, 2);
   if (!token) return `Not logged in (profile ${name})`;
   return revoked

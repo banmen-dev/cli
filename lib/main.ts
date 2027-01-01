@@ -5,12 +5,13 @@ import { SHORT_COMMANDS, helpText, shortCommand } from './short.ts';
 import { VERSION } from './version.ts';
 import type { Terminal } from './view.ts';
 
-// login は、token が banmen login で得たものであることの印。貼り付けたトークンには付けない。
+// login は、token が banmen login で得たものであることの印。貼り付けたトークンには付けない。url は出したサーバー、
+// token_id はトークンのハッシュの先頭（印を知らない前のバージョンが token だけを書き換えたら、合わなくなる）。
 // 知らない項目は読み飛ばすので、前のバージョンの banmen もこの設定を読める
 export type Profile = {
   url?: string;
   token?: string;
-  login?: { scope: 'read' | 'write'; expires_at: string };
+  login?: { url: string; scope: 'read' | 'write'; expires_at: string; token_id: string };
   team?: string;
   space?: string;
 };
